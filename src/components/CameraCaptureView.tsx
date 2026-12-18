@@ -20,6 +20,7 @@ import {
 } from '../services/poseEstimator';
 import { downloadBlobLocally } from '../services/storage';
 import { isDriveExportConfigured, uploadFileToGoogleDrive } from '../services/googleDrive';
+import { ColabGpuPanel } from './ColabGpuPanel';
 
 interface CameraCaptureViewProps {
   bike: BikeConfig;
@@ -633,6 +634,13 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Free Google Colab ViTPose T4 GPU Pipeline Integration */}
+      <ColabGpuPanel
+        bike={bike}
+        recordedBlob={recordedBlob}
+        onColabPoseLoaded={onCaptureAnalyzed}
+      />
 
       {/* Explicit Confirmation Modal before Google Drive upload */}
       {showDriveModal && recordedBlob && (

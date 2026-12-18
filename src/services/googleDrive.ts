@@ -184,7 +184,7 @@ export async function listDriveSyncFiles(): Promise<DriveSyncFileItem[]> {
 }
 
 /**
- * Download an app-created JSON sync bundle from Google Drive directly into the desktop browser.
+ * Download an app-created JSON sync bundle or Colab pose export from Google Drive.
  */
 export async function downloadDriveFileText(fileId: string): Promise<string> {
   const token = await requestDriveAccessToken();
@@ -202,4 +202,120 @@ export async function downloadDriveFileText(fileId: string): Promise<string> {
     throw new Error(`Could not download Google Drive file (${res.status}).`);
   }
   return res.text();
+}
+
+async function ensureDriveFolder(name: string, parentId?: string): Promise<string> {
+  const token = await requestDriveAccessToken();
+  const parentFilter = parentId ? ` and '${parentId}' in parents` : '';
+  const q = encodeURIComponent(
+    `mimeType = 'application/vnd.google-apps.folder' and name = '${name.replace(/'/g, "\\'")}' and trashed = false${parentFilter}`
+  );
+  const searchRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=1&fields=files(id)`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (searchRes.ok) {
+    const found = (await searchRes.json()) as { files?: Array<{ id: string }> };
+    if (found.files && found.files[0]?.id) return found.files[0].id;
+  }
+
+  const createRes = await fetch('https://www.googleapis.com/drive/v3/files?fields=id', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name,
+      mimeType: 'application/vnd.google-apps.folder',
+      ...(parentId ? { parents: [parentId] } : {}),
+    }),
+  });
+  if (!createRes.ok) {
+    throw new Error(`Could not create Drive folder "${name}" (${createRes.status}).`);
+  }
+  const created = (await createRes.json()) as { id: string };
+  return created.id;
+}
+
+/**
+ * Upload a short 15s fit clip directly into `My Drive/VeloFit/inbox/` so the Colab ViTPose
+ * notebook picks it up automatically on Run All.
+ */
+export async function uploadClipToColabInbox(params: {
+  blob: Blob;
+  filename: string;
+  mimeType: string;
+}): Promise<{ id: string; webViewLink: string }> {
+  const token = await requestDriveAccessToken();
+  const rootId = await ensureDriveFolder('VeloFit');
+  const inboxId = await ensureDriveFolder('inbox', rootId);
+
+  const metadata = {
+    name: params.filename,
+    mimeType: params.mimeType,
+    parents: [inboxId],
+    description: 'Queued for VeloFit Studio Colab ViTPose GPU pipeline',
+  };
+
+  const form = new FormData();
+  form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+  form.append('file', params.blob, params.filename);
+
+  const res = await fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink',
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    }
+  );
+  if (res.status === 401) {
+    clearDriveAccessToken();
+    throw new Error('Google Drive authorization expired (401). Please authorize again.');
+  }
+  if (!res.ok) {
+    throw new Error(`Upload to VeloFit/inbox failed (${res.status}).`);
+  }
+  const data = (await res.json()) as { id: string; webViewLink?: string };
+  return {
+    id: data.id,
+    webViewLink: data.webViewLink || `https://drive.google.com/file/d/${data.id}/view`,
+  };
+}
+
+/**
+ * List `.velofit-pose.json` files produced by the Colab ViTPose notebook in Google Drive.
+ */
+export async function listDriveColabPoseFiles(): Promise<DriveSyncFileItem[]> {
+  const token = await requestDriveAccessToken();
+  const q = encodeURIComponent("name contains '.velofit-pose.json' and trashed = false");
+  const fields = encodeURIComponent('files(id,name,modifiedTime,size,webViewLink)');
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=20&fields=${fields}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (res.status === 401) {
+    clearDriveAccessToken();
+    throw new Error('Google Drive authorization expired (401). Please authorize again.');
+  }
+  if (!res.ok) {
+    throw new Error(`Could not list Colab pose files (${res.status}).`);
+  }
+  const data = (await res.json()) as {
+    files?: Array<{
+      id: string;
+      name: string;
+      modifiedTime?: string;
+      size?: string;
+      webViewLink?: string;
+    }>;
+  };
+  return (data.files || []).map((f) => ({
+    id: f.id,
+    name: f.name,
+    modifiedTime: f.modifiedTime || '',
+    sizeBytes: Number(f.size || 0),
+    webViewLink: f.webViewLink,
+  }));
 }

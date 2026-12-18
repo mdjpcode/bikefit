@@ -204,4 +204,29 @@ describe('Layers 2-5: Demo Scenarios, 2026 Regulations & SaMD Claims Filter', ()
     const totalKb = session.checkpoints.reduce((sum, c) => sum + c.estimatedBytes, 0) / 1024;
     expect(totalKb).toBeLessThan(1024); // < 1 MB total for all 30-minute snapshots
   });
+
+  it('parses a Colab ViTPose GPU pose export JSON and runs the full 5-layer analysis', async () => {
+    const { parseColabPoseJson } = await import('../../services/colabPoseImport');
+    const { processDynamicPoseSequence } = await import('../signalProcessing');
+    const scenario = DEMO_SCENARIOS[1]; // TTT optimal
+    const { frames } = runSimulatedDemoKinematics(scenario.rider, scenario.bike);
+    const mockColabJson = JSON.stringify({
+      schema: 'velofit-colab-pose-v1',
+      model: 'usyd-community/vitpose-plus-base',
+      sourceClip: 's21_ttt_120fps.mp4',
+      fps: 60,
+      width: 1920,
+      height: 1080,
+      facing: 'right',
+      processedAtIso: '2026-12-18T12:00:00Z',
+      frames,
+    });
+
+    const parsed = parseColabPoseJson(mockColabJson);
+    expect(parsed.frames.length).toBe(frames.length);
+    const summary = processDynamicPoseSequence(parsed.frames, scenario.bike.crankLengthMm);
+    const report = runFitAnalysis(scenario.rider, scenario.bike, summary);
+    expect(report.overallScore).toBeGreaterThanOrEqual(85);
+    expect(report.claimsFilterPassed).toBe(true);
+  });
 });

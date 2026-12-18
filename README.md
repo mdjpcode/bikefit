@@ -54,5 +54,16 @@ bun run build      # TypeScript check + production build
 npm start          # production Node.js server (http://localhost:8080)
 ```
 
-## Optional Google Drive Backup
-Copy `.env.example` to `.env` and add your Google OAuth 2.0 Web Client ID (`VITE_GOOGLE_CLIENT_ID`) to enable direct Google Drive uploads for recorded short clips and 6-hour endurance telemetry reports. All local S21 recording, playback, and CSV/video downloads work offline without configuring Drive.
+## Studio-Grade GPU Pose Pipeline (Free Google Colab + ViTPose)
+For hidden TTT arm-cup elbows, dark kit, commuter clothing, or `120 fps` native Samsung S21 video, run the included **[`colab/VeloFit_ViTPose_Pipeline.ipynb`](colab/VeloFit_ViTPose_Pipeline.ipynb)** notebook on Colab's free T4 GPU:
+
+1. Film a 15-second clip on your Samsung S21 and upload to `My Drive/VeloFit/inbox/` (or click **Send Clip to Drive Inbox** in **Camera Capture**).
+2. Click **Open Colab GPU Pipeline** (opens directly in Google Colab from GitHub), select **T4 GPU**, and press **Run All** (~25 seconds).
+3. Colab exports `<clip>.velofit-pose.json` into `My Drive/VeloFit/processed/`.
+4. Click **Import JSON** or **Pull from Drive** inside **Camera Capture** to feed the GPU-tracked landmarks straight into the 5-layer biomechanics engine.
+
+## Free Hosting on GitHub Pages
+A GitHub Actions workflow (`.github/workflows/deploy-pages.yml`) is included to deploy the app for free at `https://mdjpcode.github.io/bikefit/` (enable **Settings → Pages → Source: GitHub Actions** once on GitHub).
+
+## Optional Google Drive Backup & S21 ↔ Desktop Sync
+Copy `.env.example` to `.env` and add your Google OAuth 2.0 Web Client ID (`VITE_GOOGLE_CLIENT_ID`) to enable direct Google Drive uploads/loads for recorded short clips, Colab inbox/processed pose files, and S21 ↔ Desktop sync bundles. All local S21 recording, playback, `.velofit.json` sync export/import, and CSV/video downloads work offline without configuring Drive.
