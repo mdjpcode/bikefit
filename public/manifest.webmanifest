@@ -1,0 +1,10 @@
+{
+  "name": "VeloFit Studio — Bike Fit & Aero Monitor",
+  "short_name": "VeloFit",
+  "description": "Biomechanics bike-fit video analysis, millimeter wrench adjustments, and 6-hour endurance aero position tracker.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F7F4",
+  "theme_color": "#141619",
+  "orientation": "any"
+}
