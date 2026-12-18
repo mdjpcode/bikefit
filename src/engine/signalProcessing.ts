@@ -271,14 +271,13 @@ export function evaluatePedalCircleCalibration(
     );
   }
 
-  // Estimate revolutions & cadence via zero-crossings of toe Y around pedal center
+  // Estimate revolutions & cadence via upward zero-crossings of toe Y around pedal center
   const centerY = (minY + maxY) / 2;
-  const centerX = (minX + maxX) / 2;
   let crossings = 0;
   for (let i = 1; i < frames.length; i++) {
     const prev = toeYs[i - 1] - centerY;
     const curr = toeYs[i] - centerY;
-    if (prev < 0 && curr >= 0 && toeXs[i] >= centerX - rx * 0.5) {
+    if (prev < 0 && curr >= 0) {
       crossings++;
     }
   }

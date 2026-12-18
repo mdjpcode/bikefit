@@ -585,7 +585,7 @@ export function buildDemoIronmanEnduranceSession(): EnduranceSessionSummary {
 
   return summarizeEnduranceSamples({
     id: 'demo_ironman_6h',
-    title: 'Ironman 140.6 Aero Durability Sim (5h 42m)',
+    title: 'Ironman 140.6 Sim (5h 42m)',
     bikeId: 'bike_ttt_1',
     discipline: 'ttt',
     startedAtIso: new Date(Date.now() - 1000 * 60 * 60 * 18).toISOString(),

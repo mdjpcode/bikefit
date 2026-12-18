@@ -533,8 +533,9 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
         >
           {/* Target 10-20° Aero Band */}
           <rect x="44" y={150 - 20 * 3} width="740" height={10 * 3} fill="rgba(13, 138, 82, 0.13)" />
-          <text x="50" y={150 - 20 * 3 + 12} fontSize="10" fill="#0d8a52" fontFamily="JetBrains Mono, monospace">
-            TARGET AERO BAND (10°–20°)
+          <rect x="598" y="8" width="184" height="19" rx="4" fill="#e6f5ee" />
+          <text x="606" y="21" fontSize="10" fontWeight="600" fill="#0d8a52" fontFamily="JetBrains Mono, monospace">
+            TARGET AERO BAND: 10°–20°
           </text>
 
           {/* Horizontal Y grid */}

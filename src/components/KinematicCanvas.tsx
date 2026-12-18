@@ -84,9 +84,9 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
   // Coordinate transform: mm (BB origin 0,0) -> canvas px
   const CANVAS_W = 760;
   const CANVAS_H = 440;
-  const SCALE = 0.295; // px per mm
-  const ORIGIN_X = 330;
-  const ORIGIN_Y = 305;
+  const SCALE = 0.255; // px per mm (fits upright Gravel Commuter + TTT cleanly)
+  const ORIGIN_X = 335;
+  const ORIGIN_Y = 332;
 
   const toCanvas = (xMm: number, yMm: number) => ({
     cx: ORIGIN_X + xMm * SCALE,

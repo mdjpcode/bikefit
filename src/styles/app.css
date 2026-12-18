@@ -68,6 +68,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
 }
 
 .brand-mark {
@@ -82,6 +83,7 @@ textarea {
   font-weight: 800;
   letter-spacing: -0.04em;
   font-size: 14px;
+  flex-shrink: 0;
 }
 
 .brand-title {
@@ -89,20 +91,22 @@ textarea {
   font-size: 16px;
   letter-spacing: -0.02em;
   line-height: 1.15;
+  white-space: nowrap;
 }
 
 .brand-subtitle {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--ink-muted);
+  white-space: nowrap;
 }
 
 .desktop-nav {
   display: none;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 960px) {
   .desktop-nav {
     display: flex;
   }
@@ -111,15 +115,17 @@ textarea {
 .nav-tab {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   border: none;
   background: transparent;
   color: var(--ink-secondary);
   font-weight: 600;
-  font-size: 13.5px;
-  padding: 8px 13px;
+  font-size: 13px;
+  padding: 7px 11px;
   border-radius: var(--radius-sm);
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -137,11 +143,13 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 6px 11px;
   border-radius: var(--radius-sm);
   background: var(--bg-subtle);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Mobile Bottom Nav (Samsung S21 ergonomic thumb zone) */
