@@ -135,3 +135,71 @@ export async function uploadFileToGoogleDrive(params: {
     webViewLink: data.webViewLink || `https://drive.google.com/file/d/${data.id}/view`,
   };
 }
+
+export interface DriveSyncFileItem {
+  id: string;
+  name: string;
+  modifiedTime: string;
+  sizeBytes: number;
+  webViewLink?: string;
+}
+
+/**
+ * List sync bundles and telemetry files created by VeloFit Studio in the user's Google Drive
+ * (uses `drive.file` scope — only sees files created by this app).
+ */
+export async function listDriveSyncFiles(): Promise<DriveSyncFileItem[]> {
+  const token = await requestDriveAccessToken();
+  const q = encodeURIComponent("name contains 'velofit-' and trashed = false");
+  const fields = encodeURIComponent('files(id,name,modifiedTime,size,webViewLink)');
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=20&fields=${fields}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (res.status === 401) {
+    clearDriveAccessToken();
+    throw new Error('Google Drive authorization expired (401). Please authorize again.');
+  }
+  if (!res.ok) {
+    throw new Error(`Could not list Google Drive files (${res.status}).`);
+  }
+  const data = (await res.json()) as {
+    files?: Array<{
+      id: string;
+      name: string;
+      modifiedTime?: string;
+      size?: string;
+      webViewLink?: string;
+    }>;
+  };
+  return (data.files || []).map((f) => ({
+    id: f.id,
+    name: f.name,
+    modifiedTime: f.modifiedTime || '',
+    sizeBytes: Number(f.size || 0),
+    webViewLink: f.webViewLink,
+  }));
+}
+
+/**
+ * Download an app-created JSON sync bundle from Google Drive directly into the desktop browser.
+ */
+export async function downloadDriveFileText(fileId: string): Promise<string> {
+  const token = await requestDriveAccessToken();
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (res.status === 401) {
+    clearDriveAccessToken();
+    throw new Error('Google Drive authorization expired (401). Please authorize again.');
+  }
+  if (!res.ok) {
+    throw new Error(`Could not download Google Drive file (${res.status}).`);
+  }
+  return res.text();
+}

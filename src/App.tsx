@@ -205,6 +205,43 @@ export const App: React.FC = () => {
     setSavedSessions((prev) => prev.filter((s) => s.id !== id));
   };
 
+  const handleImportSyncBundle = async (
+    bundle: import('./services/syncBundle').VeloFitSyncBundle
+  ) => {
+    if (bundle.rider) {
+      setRider(bundle.rider);
+      await saveRiderProfile(bundle.rider);
+    }
+    if (bundle.bikes.length > 0) {
+      setBikes(bundle.bikes);
+      setBike(bundle.bikes[0]);
+      await saveBikeGarage(bundle.bikes);
+    }
+    for (const s of bundle.fitSessions) {
+      await saveFitSession(s);
+    }
+    if (bundle.fitSessions.length > 0) {
+      setSavedSessions((prev) => {
+        const existingIds = new Set(prev.map((p) => p.id));
+        const merged = [...bundle.fitSessions.filter((s) => !existingIds.has(s.id)), ...prev];
+        return merged.sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
+      });
+    }
+    for (const e of bundle.enduranceSessions) {
+      await saveEnduranceSession(e);
+    }
+    if (bundle.enduranceSessions.length > 0) {
+      setEnduranceSessions((prev) => {
+        const existingIds = new Set(prev.map((p) => p.id));
+        const merged = [
+          ...bundle.enduranceSessions.filter((e) => !existingIds.has(e.id)),
+          ...prev,
+        ];
+        return merged;
+      });
+    }
+  };
+
   const navItems: { id: TabId; label: string; shortLabel: string; icon: React.ReactNode }[] = [
     { id: 'demo', label: 'Demo & Fit Lab', shortLabel: 'Demo Lab', icon: <Gauge size={16} /> },
     { id: 'capture', label: 'Camera Capture', shortLabel: 'Capture', icon: <Camera size={16} /> },
@@ -301,10 +338,12 @@ export const App: React.FC = () => {
             bike={bike}
             bikes={bikes}
             savedSessions={savedSessions}
+            enduranceSessions={enduranceSessions}
             onUpdateRider={handleUpdateRider}
             onSelectBike={handleSelectGarageBike}
             onUpdateBike={handleUpdateBike}
             onDeleteSession={(id) => void handleDeleteFitSession(id)}
+            onImportSyncBundle={handleImportSyncBundle}
           />
         )}
       </main>

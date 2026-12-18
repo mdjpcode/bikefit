@@ -189,11 +189,19 @@ describe('Layers 2-5: Demo Scenarios, 2026 Regulations & SaMD Claims Filter', ()
     expect(cleaned).not.toMatch(/medical-grade/i);
   });
 
-  it('generates a valid 6-hour Ironman endurance telemetry summary', () => {
+  it('generates a valid 6-hour Ironman endurance telemetry summary with 30-minute checkpoints', () => {
     const session = buildDemoIronmanEnduranceSession();
     expect(session.samples.length).toBeGreaterThan(300);
     expect(session.hourlyBreakdown.length).toBe(6);
+    expect(session.checkpointIntervalMinutes).toBe(30);
     expect(session.inPositionPercent).toBeGreaterThan(50);
     expect(session.sitUpCount).toBeGreaterThan(0);
+    // 5h 42m = 11 scheduled 30-minute checkpoints (0:30..5:30) + optional sit-up drift bookmark
+    const scheduled = session.checkpoints.filter((c) => c.trigger === 'scheduled_30m');
+    expect(scheduled.length).toBe(11);
+    expect(scheduled[0].label).toBe('0h 30m');
+    expect(scheduled[1].label).toBe('1h 00m');
+    const totalKb = session.checkpoints.reduce((sum, c) => sum + c.estimatedBytes, 0) / 1024;
+    expect(totalKb).toBeLessThan(1024); // < 1 MB total for all 30-minute snapshots
   });
 });

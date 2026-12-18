@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BatteryCharging,
+  Camera,
   CloudUpload,
+  Columns2,
   Download,
   Moon,
   Play,
@@ -15,6 +17,7 @@ import { computeJointAngles } from '../engine/kinematics';
 import { summarizeEnduranceSamples } from '../engine/simulator';
 import type {
   BikeConfig,
+  EnduranceCheckpointSnapshot,
   EnduranceSessionSummary,
   EnduranceTelemetrySample,
 } from '../engine/types';
@@ -22,6 +25,7 @@ import { getPoseLandmarker, mapMediaPipeToSagittalLandmarks } from '../services/
 import { acquireWakeLock, releaseWakeLock } from '../services/wakeLock';
 import { downloadBlobLocally } from '../services/storage';
 import { isDriveExportConfigured, uploadFileToGoogleDrive } from '../services/googleDrive';
+import { CheckpointVisual } from './CheckpointVisual';
 
 interface EnduranceMonitorViewProps {
   bike: BikeConfig;
@@ -34,6 +38,12 @@ function formatDuration(sec: number): string {
   const m = Math.floor((sec % 3600) / 60);
   const s = Math.floor(sec % 60);
   return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+}
+
+function formatShortLabel(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return `${h}h ${String(m).padStart(2, '0')}m`;
 }
 
 export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
@@ -49,6 +59,9 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [mode, setMode] = useState<'idle' | 'sim_live' | 'camera_live'>('idle');
   const [liveSamples, setLiveSamples] = useState<EnduranceTelemetrySample[]>([]);
+  const [liveCheckpoints, setLiveCheckpoints] = useState<EnduranceCheckpointSnapshot[]>([]);
+  const [baselineCpId, setBaselineCpId] = useState<string | null>(null);
+  const [compareCpId, setCompareCpId] = useState<string | null>(null);
   const [liveStatusMsg, setLiveStatusMsg] = useState<string | null>(null);
   const [showDriveModal, setShowDriveModal] = useState(false);
   const [driveFeedback, setDriveFeedback] = useState<string | null>(null);
@@ -56,6 +69,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
+  const lastCheckpointSecRef = useRef<number>(0);
 
   const activeSession: EnduranceSessionSummary = useMemo(() => {
     if (mode !== 'idle' && liveSamples.length > 0) {
@@ -69,14 +83,25 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
         discipline: bike.discipline,
         startedAtIso: new Date().toISOString(),
         targetDurationMinutes: targetMinutes,
+        checkpointIntervalMinutes: 30,
+        checkpoints: liveCheckpoints.length > 0 ? liveCheckpoints : undefined,
         samples: liveSamples,
-        notes: 'Telemetry-only recording (zero video stored).',
+        notes: 'Telemetry-only recording with 30-minute still-frame checkpoints (zero video stored).',
       });
     }
     return sessions.find((s) => s.id === selectedSessionId) || sessions[0];
-  }, [mode, liveSamples, sessions, selectedSessionId, targetMinutes, bike]);
+  }, [mode, liveSamples, liveCheckpoints, sessions, selectedSessionId, targetMinutes, bike]);
 
   const latestSample = activeSession?.samples[activeSession.samples.length - 1];
+  const checkpoints = activeSession?.checkpoints || [];
+  const baselineCp =
+    checkpoints.find((c) => c.id === baselineCpId) || checkpoints[0] || null;
+  const compareCp =
+    checkpoints.find((c) => c.id === compareCpId) ||
+    checkpoints.find((c) => c.trigger === 'drift_alert') ||
+    checkpoints[Math.max(0, checkpoints.length - 2)] ||
+    checkpoints[checkpoints.length - 1] ||
+    null;
 
   const stopLiveMonitor = (save: boolean) => {
     if (timerRef.current) {
@@ -101,8 +126,10 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
         discipline: bike.discipline,
         startedAtIso: new Date().toISOString(),
         targetDurationMinutes: targetMinutes,
+        checkpointIntervalMinutes: 30,
+        checkpoints: liveCheckpoints.length > 0 ? liveCheckpoints : undefined,
         samples: liveSamples,
-        notes: 'Recorded in Telemetry-Only mode (~100 bytes/sample, zero video bloat).',
+        notes: 'Recorded in Telemetry-Only mode with automatic 30-minute checkpoints (zero video bloat).',
       });
       onSaveEnduranceSession(saved);
       setSelectedSessionId(saved.id);
@@ -168,10 +195,54 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
     }, 180);
   };
 
-  // Real Samsung S21 1 Hz Telemetry-Only Live Monitor (no MediaRecorder!)
+  const captureCameraCheckpointJpeg = (
+    video: HTMLVideoElement,
+    sample: EnduranceTelemetrySample,
+    trigger: EnduranceCheckpointSnapshot['trigger']
+  ): EnduranceCheckpointSnapshot => {
+    const off = document.createElement('canvas');
+    off.width = 640;
+    off.height = 360;
+    const ctx = off.getContext('2d');
+    let imageDataUrl: string | undefined;
+    if (ctx) {
+      ctx.drawImage(video, 0, 0, off.width, off.height);
+      ctx.fillStyle = 'rgba(15, 19, 24, 0.78)';
+      ctx.fillRect(0, off.height - 32, off.width, 32);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '600 13px monospace';
+      ctx.fillText(
+        `${formatShortLabel(sample.elapsedSec)}  ·  TORSO ${sample.torsoAngleDeg}°  ·  HIP ${sample.hipClosedDeg}°  ·  ${sample.postureState.toUpperCase()}`,
+        12,
+        off.height - 11
+      );
+      imageDataUrl = off.toDataURL('image/jpeg', 0.72);
+    }
+    return {
+      id: `cp_live_${sample.elapsedSec}_${Date.now()}`,
+      elapsedSec: sample.elapsedSec,
+      label:
+        trigger === 'drift_alert'
+          ? `${formatShortLabel(sample.elapsedSec)} (Sit-Up)`
+          : formatShortLabel(sample.elapsedSec),
+      trigger,
+      torsoAngleDeg: sample.torsoAngleDeg,
+      hipClosedDeg: sample.hipClosedDeg,
+      elbowAngleDeg: sample.elbowAngleDeg,
+      forearmPitchDeg: sample.forearmPitchDeg,
+      headElevationOffsetMm: sample.headElevationOffsetMm,
+      postureState: sample.postureState,
+      imageDataUrl,
+      estimatedBytes: imageDataUrl ? Math.round((imageDataUrl.length * 3) / 4) : 58_000,
+    };
+  };
+
+  // Real Samsung S21 1 Hz Telemetry-Only Live Monitor (no MediaRecorder — 30-min JPEG checkpoints only!)
   const startRealCameraTelemetry = async () => {
     setLiveStatusMsg(null);
     setLiveSamples([]);
+    setLiveCheckpoints([]);
+    lastCheckpointSecRef.current = 0;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -191,7 +262,9 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
       setWakeLockActive(locked);
       const landmarker = await getPoseLandmarker();
       setMode('camera_live');
-      setLiveStatusMsg('Live 1 Hz Telemetry-Only monitoring active (0 MB video stored).');
+      setLiveStatusMsg(
+        'Live 1 Hz Telemetry-Only monitoring active — auto-capturing 1 compressed JPEG checkpoint every 30 minutes (0 MB video).'
+      );
 
       const startMs = Date.now();
       timerRef.current = window.setInterval(() => {
@@ -217,8 +290,9 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
               ? 'aero_drifting'
               : 'aero_optimal';
 
+        const elapsedSec = Math.floor((Date.now() - startMs) / 1000);
         const sample: EnduranceTelemetrySample = {
-          elapsedSec: Math.floor((Date.now() - startMs) / 1000),
+          elapsedSec,
           torsoAngleDeg: Number(ang.torsoAngleDeg.toFixed(1)),
           hipClosedDeg: Number(ang.hipAngleDeg.toFixed(1)),
           elbowAngleDeg: Number(ang.elbowIncludedDeg.toFixed(1)),
@@ -229,11 +303,18 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
           confidence: Number(mapped.shoulder.confidence.toFixed(2)),
         };
         setLiveSamples((prev) => [...prev, sample]);
+
+        // Auto-capture a lightweight still checkpoint every 30 minutes (1800 seconds)
+        if (elapsedSec - lastCheckpointSecRef.current >= 1800) {
+          lastCheckpointSecRef.current = elapsedSec;
+          const snap = captureCameraCheckpointJpeg(video, sample, 'scheduled_30m');
+          setLiveCheckpoints((prev) => [...prev, snap]);
+        }
       }, 1000);
     } catch (err) {
       setLiveStatusMsg(
         err instanceof Error
-          ? `Camera unavailable (${err.message}). Use the 6-Hour Ironman Demo Simulator below to test endurance analytics.`
+          ? `Camera unavailable (${err.message}). Use the 6-Hour Ironman Demo Simulator below to test endurance analytics & 30-minute checkpoints.`
           : 'Camera unavailable.'
       );
     }
@@ -571,6 +652,161 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
         {driveFeedback && (
           <div className="alert alert-info" style={{ marginTop: 12 }}>
             <div>{driveFeedback}</div>
+          </div>
+        )}
+      </div>
+
+      {/* 30-Minute Still-Frame Checkpoints & Side-by-Side Comparison */}
+      <div className="card">
+        <div className="card-header" style={{ flexWrap: 'wrap' }}>
+          <div>
+            <h2 className="card-title">
+              <Columns2 size={16} /> 30-Minute Still-Frame Checkpoints &amp; Drift Compare
+            </h2>
+            <p className="card-subtitle">
+              Captures 1 lightweight annotated frame every 30 minutes (plus late-ride sit-up alerts) —{' '}
+              <span className="mono">
+                {checkpoints.length} snapshots (~
+                {(checkpoints.reduce((s, c) => s + c.estimatedBytes, 0) / 1024).toFixed(0)} KB total
+                vs ~58 GB for 6h video)
+              </span>
+              .
+            </p>
+          </div>
+          {mode === 'camera_live' && videoRef.current && latestSample && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                if (videoRef.current && latestSample) {
+                  const snap = captureCameraCheckpointJpeg(
+                    videoRef.current,
+                    latestSample,
+                    'manual'
+                  );
+                  setLiveCheckpoints((prev) => [...prev, snap]);
+                }
+              }}
+            >
+              <Camera size={14} /> Snapshot Now
+            </button>
+          )}
+        </div>
+
+        {baselineCp && compareCp ? (
+          <div className="stack-md">
+            <div className="grid-2 grid-2-equal" style={{ gap: 14 }}>
+              <div>
+                <div className="row-wrap" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>
+                    Baseline Checkpoint ({baselineCp.label})
+                  </span>
+                  <span className="badge badge-optimal mono">Fresh Reference</span>
+                </div>
+                <CheckpointVisual checkpoint={baselineCp} />
+              </div>
+
+              <div>
+                <div className="row-wrap" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>
+                    Comparison Checkpoint ({compareCp.label})
+                  </span>
+                  <span
+                    className={`badge mono ${
+                      compareCp.torsoAngleDeg - baselineCp.torsoAngleDeg <= 2
+                        ? 'badge-optimal'
+                        : compareCp.torsoAngleDeg - baselineCp.torsoAngleDeg <= 5
+                          ? 'badge-warn'
+                          : 'badge-danger'
+                    }`}
+                  >
+                    Torso {compareCp.torsoAngleDeg - baselineCp.torsoAngleDeg >= 0 ? '+' : ''}
+                    {(compareCp.torsoAngleDeg - baselineCp.torsoAngleDeg).toFixed(1)}° · Head{' '}
+                    {compareCp.headElevationOffsetMm - baselineCp.headElevationOffsetMm >= 0
+                      ? '+'
+                      : ''}
+                    {compareCp.headElevationOffsetMm - baselineCp.headElevationOffsetMm} mm
+                  </span>
+                </div>
+                <CheckpointVisual checkpoint={compareCp} baseline={baselineCp} />
+              </div>
+            </div>
+
+            {/* Interactive 30-Minute Timeline Filmstrip */}
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)', marginBottom: 8 }}>
+                Click any 30-minute checkpoint to compare against {baselineCp.label}:
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(128px, 1fr))',
+                  gap: 8,
+                }}
+              >
+                {checkpoints.map((cp) => {
+                  const isCompare = cp.id === compareCp.id;
+                  const isBase = cp.id === baselineCp.id;
+                  const dotColor =
+                    cp.postureState === 'aero_optimal'
+                      ? 'var(--status-optimal)'
+                      : cp.postureState === 'aero_drifting'
+                        ? 'var(--status-warn)'
+                        : 'var(--status-danger)';
+                  return (
+                    <button
+                      key={cp.id}
+                      type="button"
+                      onClick={() => setCompareCpId(cp.id)}
+                      onDoubleClick={() => setBaselineCpId(cp.id)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: isCompare
+                          ? '2px solid var(--accent-primary)'
+                          : isBase
+                            ? '2px solid var(--status-optimal)'
+                            : '1px solid var(--border-subtle)',
+                        background: isCompare ? 'var(--accent-primary-soft)' : 'var(--bg-subtle)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div className="row-wrap" style={{ justifyContent: 'space-between', gap: 4 }}>
+                        <span className="mono" style={{ fontWeight: 700, fontSize: 12 }}>
+                          {cp.label}
+                        </span>
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            background: dotColor,
+                            display: 'inline-block',
+                          }}
+                        />
+                      </div>
+                      <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-secondary)', marginTop: 3 }}>
+                        Torso {cp.torsoAngleDeg}°
+                      </div>
+                      <div style={{ fontSize: 10.5, color: 'var(--ink-muted)', marginTop: 2 }}>
+                        {isBase
+                          ? 'Baseline'
+                          : isCompare
+                            ? 'Comparing'
+                            : cp.trigger === 'drift_alert'
+                              ? 'Auto Sit-Up'
+                              : '30m Auto'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div style={{ fontSize: 13.5, color: 'var(--ink-muted)' }}>
+            Checkpoints appear automatically every 30 minutes during an endurance session.
           </div>
         )}
       </div>

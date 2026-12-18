@@ -360,6 +360,22 @@ export interface EnduranceTelemetrySample {
   confidence: number;
 }
 
+export interface EnduranceCheckpointSnapshot {
+  id: string;
+  elapsedSec: number;
+  label: string;
+  trigger: 'scheduled_30m' | 'drift_alert' | 'manual';
+  torsoAngleDeg: number;
+  hipClosedDeg: number;
+  elbowAngleDeg: number;
+  forearmPitchDeg: number;
+  headElevationOffsetMm: number;
+  postureState: EnduranceTelemetrySample['postureState'];
+  /** Compressed JPEG data URL (~40-75 KB) captured from S21 camera when live */
+  imageDataUrl?: string;
+  estimatedBytes: number;
+}
+
 export interface EnduranceSessionSummary {
   id: string;
   title: string;
@@ -368,6 +384,7 @@ export interface EnduranceSessionSummary {
   startedAtIso: string;
   targetDurationMinutes: number; // e.g., 180 for 70.3, 360 for Ironman
   actualDurationSec: number;
+  checkpointIntervalMinutes: number; // Default 30 minutes
   inPositionPercent: number;
   driftingPercent: number;
   sitUpPercent: number;
@@ -382,6 +399,7 @@ export interface EnduranceSessionSummary {
     meanHipClosedDeg: number;
     sitUpCount: number;
   }[];
+  checkpoints: EnduranceCheckpointSnapshot[];
   samples: EnduranceTelemetrySample[];
   notes: string;
   isDemo?: boolean;

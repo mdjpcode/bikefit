@@ -18,9 +18,12 @@ import {
   pedalSwapSaddleOffsetMm,
 } from '../engine/kinematics';
 import { downloadBlobLocally, getSessionVideoBlob } from '../services/storage';
+import type { VeloFitSyncBundle } from '../services/syncBundle';
+import { DeviceSyncCard } from './DeviceSyncCard';
 import type {
   BalanceTestResult,
   BikeConfig,
+  EnduranceSessionSummary,
   FlexibilityLevel,
   PedalTypeId,
   RiderProfile,
@@ -33,10 +36,12 @@ interface RiderGarageViewProps {
   bike: BikeConfig;
   bikes: BikeConfig[];
   savedSessions: SavedFitSession[];
+  enduranceSessions: EnduranceSessionSummary[];
   onUpdateRider: (next: RiderProfile) => void;
   onSelectBike: (bikeId: string) => void;
   onUpdateBike: (patch: Partial<BikeConfig>) => void;
   onDeleteSession: (sessionId: string) => void;
+  onImportSyncBundle: (bundle: VeloFitSyncBundle) => Promise<void>;
 }
 
 const SYMPTOM_OPTIONS: { id: SymptomLocation; label: string }[] = [
@@ -58,10 +63,12 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
   bike,
   bikes,
   savedSessions,
+  enduranceSessions,
   onUpdateRider,
   onSelectBike,
   onUpdateBike,
   onDeleteSession,
+  onImportSyncBundle,
 }) => {
   const [swapTargetPedal, setSwapTargetPedal] = useState<PedalTypeId>('shimano_spd_2bolt');
   const [newSymptomLoc, setNewSymptomLoc] = useState<SymptomLocation>('anterior_knee');
@@ -677,6 +684,14 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
           </div>
         </div>
       </div>
+
+      <DeviceSyncCard
+        rider={rider}
+        bikes={bikes}
+        fitSessions={savedSessions}
+        enduranceSessions={enduranceSessions}
+        onImportSyncBundle={onImportSyncBundle}
+      />
 
       {/* Saved Fit Session History */}
       <div className="card">
