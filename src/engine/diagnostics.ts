@@ -56,6 +56,11 @@ export function verifyNoBannedClaims(report: FitAnalysisReport): boolean {
 export const WELLNESS_DISCLAIMER =
   'VeloFit Studio is a cycling ergonomics, comfort, and performance positioning tool — not a medical device. Output metrics estimate mechanical joint load and posture trends from 2D video (±2°–3° measurement tolerance) and do not replace an in-person IBFI bike fitter or healthcare professional.';
 
+function hasHeavyBackpack(rider: RiderProfile, bike: BikeConfig): boolean {
+  return bike.discipline === 'gravel_commuter' &&
+    bike.cargoMode === 'heavy_backpack' && bike.cargoWeightKg >= rider.weightKg * 0.1;
+}
+
 /**
  * Layer 2: Compute personalized target windows by shifting Master Target Matrix bounds
  * based on off-bike physical screening, segment ratios, and commuter cargo load.
@@ -72,9 +77,6 @@ export function computePersonalizedTargets(
     rider.screening.thomasTestTightIliopsoas ||
     rider.screening.thomasTestTightRectusFemoris;
   const ankleRestricted = rider.screening.ankleWbltCm < 6;
-  const heavyBackpack =
-    d === 'gravel_commuter' &&
-    (bike.cargoMode === 'heavy_backpack' || bike.cargoWeightKg >= rider.weightKg * 0.1);
 
   const bdcNotes: string[] = [];
   const hipNotes: string[] = [];
@@ -125,7 +127,7 @@ export function computePersonalizedTargets(
     torsoMax += 6;
     torsoNotes.push('Mobility screen: raised torso target +5°–6° for sustainable lumbar comfort.');
   }
-  if (heavyBackpack) {
+  if (hasHeavyBackpack(rider, bike)) {
     torsoMin = Math.max(torsoMin, 50);
     torsoMax = Math.max(torsoMax, 60);
     torsoNotes.push('Heavy Commuter Backpack (≥10% BW): biased torso +5° upright (50°–60°) to offload lumbar spine and hands.');
@@ -710,10 +712,7 @@ export function runFitAnalysis(
   }
 
   // Gravel Commuter Cargo / Saddle Width / Weight Change advisory
-  if (
-    bike.discipline === 'gravel_commuter' &&
-    (bike.cargoMode === 'heavy_backpack' || bike.cargoWeightKg >= rider.weightKg * 0.1)
-  ) {
+  if (hasHeavyBackpack(rider, bike)) {
     findings.push({
       id: 'commuter_heavy_backpack',
       severity: 'moderate',

@@ -32,3 +32,13 @@ describe('Cockpit adjustments', () => {
     expect(report.findings.some((f) => f.id === 'reach_or_setback_overload')).toBe(false);
   });
 });
+
+it('clears backpack guidance when cargo moves to a rear rack', () => {
+  const bike = { ...STARTER_GARAGE[2], cargoMode: 'heavy_backpack' as const, cargoWeightKg: 8 };
+  const { summary } = runSimulatedKinematics(STARTER_RIDER, bike);
+  const backpack = runFitAnalysis(STARTER_RIDER, bike, summary);
+  const rack = runFitAnalysis(STARTER_RIDER, { ...bike, cargoMode: 'rear_panniers' }, summary);
+  expect(backpack.targets.torsoAngle.min).toBeGreaterThan(rack.targets.torsoAngle.min);
+  expect(backpack.findings.some((f) => f.id === 'commuter_heavy_backpack')).toBe(true);
+  expect(rack.findings.some((f) => f.id === 'commuter_heavy_backpack')).toBe(false);
+});

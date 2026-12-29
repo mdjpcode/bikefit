@@ -346,14 +346,24 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
                     onChange={(e) =>
                       onUpdateBike({
                         cargoMode: e.target.value as BikeConfig['cargoMode'],
-                        cargoWeightKg: e.target.value === 'heavy_backpack' ? 8 : e.target.value === 'rear_panniers' ? 7 : 2,
+                        cargoWeightKg: e.target.value === 'unloaded_light' ? 0 : bike.cargoWeightKg,
                       })
                     }
                   >
                     <option value="unloaded_light">Unloaded / Light (&lt;10% BW)</option>
-                    <option value="heavy_backpack">Heavy Backpack (≥10% BW → +5° upright)</option>
+                    <option value="heavy_backpack">Backpack (heavy at ≥10% body weight)</option>
                     <option value="rear_panniers">Balanced Rear Rack Panniers</option>
                   </select>
+                  <label className="field-label" htmlFor="cargo-weight">Cargo weight (kg)</label>
+                  <input
+                    id="cargo-weight"
+                    className="input mono"
+                    type="number"
+                    min={0}
+                    step={0.5}
+                    value={bike.cargoWeightKg}
+                    onChange={(e) => onUpdateBike({ cargoWeightKg: Math.max(0, Number(e.target.value)) })}
+                  />
                 </div>
               )}
             </div>
