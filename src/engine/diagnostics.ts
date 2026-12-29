@@ -618,8 +618,9 @@ export function runFitAnalysis(
   }
 
   // Cross-Check 3: Saddle Setback vs Over-Reach Disambiguation (Steve Hogg Balance Test)
-  const lockedElbows =
-    bike.discipline !== 'ttt' && kinematics.elbowIncludedMeanDeg > 170;
+  // The wrist on a TT extension sits well forward of the supported elbow.
+  // Hood reach and the hands-off test apply to unsupported arms only.
+  const lockedElbows = kinematics.elbowIncludedMeanDeg > 170;
   const overReachedShoulder =
     kinematics.shoulderAngleMeanDeg > targets.shoulderAngle.max + 2.5 ||
     kinematics.shoulderWristAngleMeanDeg > 96;
@@ -628,7 +629,7 @@ export function runFitAnalysis(
       (s.location === 'hands_ulnar' || s.location === 'hands_median') && s.severity >= 3
   );
 
-  if (lockedElbows || overReachedShoulder || (hasHandSymptom && bike.discipline !== 'ttt')) {
+  if (bike.discipline !== 'ttt' && (lockedElbows || overReachedShoulder || hasHandSymptom)) {
     const balanceHint =
       rider.balanceTest === 'pitched_forward'
         ? 'Your logged Balance Test (pitched forward) confirms insufficient saddle setback is tipping upper-body weight onto your hands—move the saddle rearward FIRST before shortening the stem.'

@@ -419,109 +419,136 @@ export function buildPlaybookAndAdaptation(input: PlaybookInput): {
     const carbonSpacerLimitHit =
       bike.hasCarbonSteerer && bike.spacersBelowStemMm + spacerAddMm > 35;
 
-    const useFlip = canFlipStem && (carbonSpacerLimitHit || flip.deltaStackMm >= 12);
+    const canMoveSpacers = !carbonSpacerLimitHit && bike.spacersAboveStemMm >= spacerAddMm;
+    const useFlip = canFlipStem && (!canMoveSpacers || flip.deltaStackMm >= 12);
 
-    recommendations.push({
-      id: 'rec_cockpit_stack',
-      hierarchyStep: 4,
-      hierarchyLabel: 'Step 4 — Cockpit Stack, Reach & Angle',
-      priority: 'primary',
-      component: 'cockpit_stack',
-      title:
-        bike.discipline === 'ttt'
-          ? 'Raise Aero Arm Pads +15 mm Before Adjusting Tilt'
-          : useFlip
-            ? `Flip Existing ${bike.stemLengthMm} mm ${bike.stemAngleDeg}° Stem to +${Math.abs(bike.stemAngleDeg)}° (Zero Cost)`
-            : 'Add +10 mm Headset Spacers Under Stem',
-      exactDelta:
-        bike.discipline === 'ttt'
-          ? '+15 mm pad stack'
-          : useFlip
-            ? `+${flip.deltaStackMm.toFixed(1)} mm stack / ${flip.deltaReachMm.toFixed(1)} mm reach`
-            : `+${spacerFx.deltaStackMm.toFixed(1)} mm stack / ${spacerFx.deltaReachMm.toFixed(1)} mm reach`,
-      whyItMatters:
-        bike.discipline === 'ttt'
-          ? 'Raising pads opens your closed hip angle and restores breathing space and surge power—preventing catastrophic base-bar sit-ups (+0.10 m² CdA penalty).'
-          : 'Modestly raising bar stack unlocks your elbows (15°–30° bend), reduces cervical extension, and lets you sustain fast aero-hoods (~35 W saved at 45 km/h) comfortably.',
-      expectedBenefits:
-        bike.discipline === 'ttt'
-          ? [
-              'Opens closed hip angle at TDC to preserve threshold power',
-              'Reduces neck/upper-trapezius fatigue over 3–6 hour Ironman / TTT durations',
-            ]
-          : [
-              'Relieves hypothenar/wrist pressure and upper-trapezius tension',
-              'Enables sustainable aero-hoods posture on road or <20° cervical sightlines in commuter traffic',
-            ],
-      tradeOffs:
-        bike.discipline === 'ttt'
-          ? ['Slightly raises frontal area unless paired with narrower pads and relaxed head tuck.']
-          : ['Raises upright torso slightly (~2°–4°); on road bikes, aero-hoods remain faster than slammed straight-arm hoods.'],
-      coupledEffects: [
-        {
-          parameter: 'Coupled Reach Reduction',
-          deltaText:
-            bike.discipline === 'ttt'
-              ? 'Re-verify pad reach directly under shoulders'
-              : useFlip
-                ? `${flip.deltaReachMm.toFixed(1)} mm shorter reach (automatic)`
-                : `${spacerFx.deltaReachMm.toFixed(1)} mm shorter reach (ΔReach = -Δh · cos(${bike.headTubeAngleDeg}°))`,
-          reason: 'Raising bars along the head tube or flipping stem positively also shortens reach slightly.',
-        },
-      ],
-      wrenchSteps:
-        bike.discipline === 'ttt'
-          ? [
-              {
-                stepNumber: 1,
-                action: 'Install 15 mm aero-riser pedestals under both arm-pad brackets with matching longer stainless/titanium bolts (minimum 1.5× bolt diameter thread engagement).',
-                toolSpec: '4 mm or 5 mm hex torque wrench',
-                torqueSpec: '5–6 Nm (verify aero bar manufacturer limit)',
-                safetyGuardrail: 'Check UCI pad-to-tip vertical differential limit (100/120/140 mm) if racing UCI rules.',
-              },
-            ]
-          : [
-              {
-                stepNumber: 1,
-                action: 'Loosen the two stem steerer clamp bolts first, then unscrew and remove the top-cap preload bolt and cap.',
-                toolSpec: '4 mm or 5 mm hex key',
-                torqueSpec: 'Loosen only',
-                safetyGuardrail: bike.hasCarbonSteerer
-                  ? `CARBON STEERER GUARDRAIL: Keep total spacers below stem ≤30–40 mm (currently ${bike.spacersBelowStemMm} mm) and above stem ≤0–5 mm so the internal compression expander plug fully supports the stem clamp. Never use a star nut in carbon.`
-                  : 'Ensure steerer tube terminates 0–3 mm below the top cap/spacer lip.',
-              },
-              {
-                stepNumber: 2,
-                action: useFlip
-                  ? 'Remove faceplate carefully (keeping brake cables un-kinked), flip stem to positive rise, re-attach handlebar with equal faceplate gap top and bottom.'
-                  : 'Move 10 mm of headset spacers from above the stem to below the stem (if steerer length permits).',
-                toolSpec: '4 mm hex torque wrench',
-                torqueSpec: '5–6 Nm faceplate bolts (cross-pattern, alternate evenly)',
-                safetyGuardrail: 'Always use a calibrated low-range torque wrench on carbon handlebars.',
-              },
-              {
-                stepNumber: 3,
-                action: 'Reinstall top cap and tighten JUST enough to remove headset play (test by squeezing front brake and rocking bike fore-aft). Align stem straight over front tire, then torque steerer clamp bolts alternately.',
-                toolSpec: '4/5 mm hex torque wrench',
-                torqueSpec: 'Top cap: 1.5–2.0 Nm (max ~4 Nm) | Steerer clamp: 5–6 Nm alternating',
-                safetyGuardrail: 'Never overtighten top cap — it only sets bearing preload, not stem clamping.',
-              },
-            ],
-      simulatedBikePatch:
-        bike.discipline === 'ttt'
-          ? { cockpitStackMm: bike.cockpitStackMm + 15 }
-          : useFlip
-            ? {
-                stemAngleDeg: Math.abs(bike.stemAngleDeg),
-                cockpitStackMm: Math.round(bike.cockpitStackMm + flip.deltaStackMm),
-                cockpitReachMm: Math.round(bike.cockpitReachMm + flip.deltaReachMm),
-              }
-            : {
-                spacersBelowStemMm: bike.spacersBelowStemMm + spacerAddMm,
-                cockpitStackMm: Math.round(bike.cockpitStackMm + spacerFx.deltaStackMm),
-                cockpitReachMm: Math.round(bike.cockpitReachMm + spacerFx.deltaReachMm),
-              },
-    });
+    if (bike.discipline !== 'ttt' && !useFlip && !canMoveSpacers) {
+      recommendations.push({
+        id: 'rec_cockpit_verify',
+        hierarchyStep: 4,
+        hierarchyLabel: 'Step 4 — Cockpit Stack, Reach & Angle',
+        priority: 'verification',
+        component: 'verify',
+        title: 'Check available steerer length before raising the bars',
+        exactDelta: 'Hold current setup',
+        whyItMatters: carbonSpacerLimitHit
+          ? 'Moving another 10 mm below the stem would exceed the app’s carbon steerer limit.'
+          : 'Your setup has less than 10 mm of spacers available above the stem.',
+        expectedBenefits: ['Keeps the stem clamp supported by the steerer.'],
+        tradeOffs: ['A different stem or bar may be needed.'],
+        coupledEffects: [],
+        wrenchSteps: [{
+          stepNumber: 1,
+          action: 'Have a mechanic check the stem, steerer and permitted spacer stack.',
+          toolSpec: 'Manufacturer instructions',
+          torqueSpec: 'No fasteners adjusted',
+          safetyGuardrail: 'Leave the spacers in place until the manufacturer limits are confirmed.',
+        }],
+      });
+    } else {
+      recommendations.push({
+        id: 'rec_cockpit_stack',
+        hierarchyStep: 4,
+        hierarchyLabel: 'Step 4 — Cockpit Stack, Reach & Angle',
+        priority: 'primary',
+        component: 'cockpit_stack',
+        title:
+          bike.discipline === 'ttt'
+            ? 'Raise Aero Arm Pads +15 mm Before Adjusting Tilt'
+            : useFlip
+              ? `Flip Existing ${bike.stemLengthMm} mm ${bike.stemAngleDeg}° Stem to +${Math.abs(bike.stemAngleDeg)}° (Zero Cost)`
+              : 'Add +10 mm Headset Spacers Under Stem',
+        exactDelta:
+          bike.discipline === 'ttt'
+            ? '+15 mm pad stack'
+            : useFlip
+              ? `+${flip.deltaStackMm.toFixed(1)} mm stack / ${flip.deltaReachMm.toFixed(1)} mm reach`
+              : `+${spacerFx.deltaStackMm.toFixed(1)} mm stack / ${spacerFx.deltaReachMm.toFixed(1)} mm reach`,
+        whyItMatters:
+          bike.discipline === 'ttt'
+            ? 'Raising pads opens your closed hip angle and restores breathing space and surge power—preventing catastrophic base-bar sit-ups (+0.10 m² CdA penalty).'
+            : 'Modestly raising bar stack unlocks your elbows (15°–30° bend), reduces cervical extension, and lets you sustain fast aero-hoods (~35 W saved at 45 km/h) comfortably.',
+        expectedBenefits:
+          bike.discipline === 'ttt'
+            ? [
+                'Opens closed hip angle at TDC to preserve threshold power',
+                'Reduces neck/upper-trapezius fatigue over 3–6 hour Ironman / TTT durations',
+              ]
+            : [
+                'Relieves hypothenar/wrist pressure and upper-trapezius tension',
+                'Enables sustainable aero-hoods posture on road or <20° cervical sightlines in commuter traffic',
+              ],
+        tradeOffs:
+          bike.discipline === 'ttt'
+            ? ['Slightly raises frontal area unless paired with narrower pads and relaxed head tuck.']
+            : ['Raises upright torso slightly (~2°–4°); on road bikes, aero-hoods remain faster than slammed straight-arm hoods.'],
+        coupledEffects: [
+          {
+            parameter: 'Coupled Reach Reduction',
+            deltaText:
+              bike.discipline === 'ttt'
+                ? 'Re-verify pad reach directly under shoulders'
+                : useFlip
+                  ? `${flip.deltaReachMm.toFixed(1)} mm shorter reach (automatic)`
+                  : `${spacerFx.deltaReachMm.toFixed(1)} mm shorter reach (ΔReach = -Δh · cos(${bike.headTubeAngleDeg}°))`,
+            reason: 'Raising bars along the head tube or flipping stem positively also shortens reach slightly.',
+          },
+        ],
+        wrenchSteps:
+          bike.discipline === 'ttt'
+            ? [
+                {
+                  stepNumber: 1,
+                  action: 'Install 15 mm aero-riser pedestals under both arm-pad brackets with matching longer stainless/titanium bolts (minimum 1.5× bolt diameter thread engagement).',
+                  toolSpec: '4 mm or 5 mm hex torque wrench',
+                  torqueSpec: '5–6 Nm (verify aero bar manufacturer limit)',
+                  safetyGuardrail: 'Check UCI pad-to-tip vertical differential limit (100/120/140 mm) if racing UCI rules.',
+                },
+              ]
+            : [
+                {
+                  stepNumber: 1,
+                  action: 'Loosen the two stem steerer clamp bolts first, then unscrew and remove the top-cap preload bolt and cap.',
+                  toolSpec: '4 mm or 5 mm hex key',
+                  torqueSpec: 'Loosen only',
+                  safetyGuardrail: bike.hasCarbonSteerer
+                    ? `CARBON STEERER GUARDRAIL: Keep total spacers below stem ≤30–40 mm (currently ${bike.spacersBelowStemMm} mm) and above stem ≤0–5 mm so the internal compression expander plug fully supports the stem clamp. Never use a star nut in carbon.`
+                    : 'Ensure steerer tube terminates 0–3 mm below the top cap/spacer lip.',
+                },
+                {
+                  stepNumber: 2,
+                  action: useFlip
+                    ? 'Remove faceplate carefully (keeping brake cables un-kinked), flip stem to positive rise, re-attach handlebar with equal faceplate gap top and bottom.'
+                    : 'Move 10 mm of headset spacers from above the stem to below the stem (if steerer length permits).',
+                  toolSpec: '4 mm hex torque wrench',
+                  torqueSpec: '5–6 Nm faceplate bolts (cross-pattern, alternate evenly)',
+                  safetyGuardrail: 'Always use a calibrated low-range torque wrench on carbon handlebars.',
+                },
+                {
+                  stepNumber: 3,
+                  action: 'Reinstall top cap and tighten JUST enough to remove headset play (test by squeezing front brake and rocking bike fore-aft). Align stem straight over front tire, then torque steerer clamp bolts alternately.',
+                  toolSpec: '4/5 mm hex torque wrench',
+                  torqueSpec: 'Top cap: 1.5–2.0 Nm (max ~4 Nm) | Steerer clamp: 5–6 Nm alternating',
+                  safetyGuardrail: 'Never overtighten top cap — it only sets bearing preload, not stem clamping.',
+                },
+              ],
+        simulatedBikePatch:
+          bike.discipline === 'ttt'
+            ? { cockpitStackMm: bike.cockpitStackMm + 15 }
+            : useFlip
+              ? {
+                  stemAngleDeg: Math.abs(bike.stemAngleDeg),
+                  cockpitStackMm: Math.round(bike.cockpitStackMm + flip.deltaStackMm),
+                  cockpitReachMm: Math.round(bike.cockpitReachMm + flip.deltaReachMm),
+                }
+              : {
+                  spacersBelowStemMm: bike.spacersBelowStemMm + spacerAddMm,
+                  spacersAboveStemMm: bike.spacersAboveStemMm - spacerAddMm,
+                  cockpitStackMm: Math.round(bike.cockpitStackMm + spacerFx.deltaStackMm),
+                  cockpitReachMm: Math.round(bike.cockpitReachMm + spacerFx.deltaReachMm),
+                },
+      });
+    }
   }
 
   // TTT Extension Tilt
