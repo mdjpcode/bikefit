@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, RotateCcw, Maximize2, Minimize2, Eye, EyeOff, ScanLine } from 'lucide-react';
+import {
+  Play,
+  Pause,
+  RotateCcw,
+  Maximize2,
+  Minimize2,
+  Eye,
+  EyeOff,
+  ScanLine,
+  Crosshair,
+} from 'lucide-react';
 import { drawBike, drawPose } from './studioDrawing';
 import { computeJointAngles } from '../engine/kinematics';
 import type { BikeConfig, LandmarkName, PoseFrame, PoseFrameLandmarks } from '../engine/types';
@@ -53,6 +63,7 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
   );
   const [expanded, setExpanded] = useState(false);
   const [labels, setLabels] = useState(true);
+  const [pinMode, setPinMode] = useState(false);
   const player = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -60,10 +71,12 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
     document.addEventListener('fullscreenchange', changed);
     return () => document.removeEventListener('fullscreenchange', changed);
   }, []);
+
   const resetPins = () => {
     setManualOverride(null);
     onManualLandmarksChange?.(null);
   };
+
   const [frameIdx, setFrameIdx] = useState(0);
   const [draggingKey, setDraggingKey] = useState<LandmarkName | null>(null);
   const [manualOverride, setManualOverride] = useState<PoseFrameLandmarks | null>(null);
@@ -79,7 +92,8 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
     if (!isPlaying || frames.length < 2) return;
     let rafId = 0;
     const interval =
-      (frames[frames.length - 1].timestampMs - frames[0].timestampMs) / (frames.length - 1) || 1000 / 60;
+      (frames[frames.length - 1].timestampMs - frames[0].timestampMs) / (frames.length - 1) ||
+      1000 / 60;
     let lastTime = performance.now();
     const tick = (now: number) => {
       const steps = Math.floor((now - lastTime) / interval);
@@ -196,12 +210,12 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!displayLandmarks) return;
+    if (!pinMode || !displayLandmarks) return;
     const pos = getPointerCanvasCoords(e);
     if (!pos) return;
     for (const key of DRAGGABLE_ORDER) {
       const pt = toCanvas(displayLandmarks[key].x, displayLandmarks[key].y);
-      if (Math.hypot(pt.cx - pos.cx, pt.cy - pos.cy) <= 18) {
+      if (Math.hypot(pt.cx - pos.cx, pt.cy - pos.cy) <= 22) {
         setIsPlaying(false);
         setDraggingKey(key);
         (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
@@ -211,7 +225,7 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!draggingKey || !displayLandmarks) return;
+    if (!pinMode || !draggingKey || !displayLandmarks) return;
     const pos = getPointerCanvasCoords(e);
     if (!pos) return;
     const bio = fromCanvas(pos.cx, pos.cy);
@@ -233,12 +247,27 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
     setFrameIdx(Math.max(0, Math.min(frames.length - 1, idx)));
   };
 
+  const togglePinMode = () => {
+    if (pinMode) {
+      setPinMode(false);
+      resetPins();
+    } else {
+      setIsPlaying(false);
+      setPinMode(true);
+    }
+  };
+
   return (
     <div className="viewfinder-frame motion-player" ref={player}>
       <div className="motion-stage">
         <div className="stage-tools">
           <div className="stage-source">
-            <ScanLine size={17} /> {draggingKey ? LANDMARK_LABELS[draggingKey] : 'Motion analysis'}{' '}
+            <ScanLine size={17} />
+            {draggingKey
+              ? `Checking ${LANDMARK_LABELS[draggingKey]}`
+              : pinMode
+                ? 'Pin protractor (drag any joint)'
+                : 'Motion view'}
             <span>
               <i />
               {source}
@@ -246,15 +275,27 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
           </div>
           <div className="row-wrap">
             <button
+              type="button"
+              className={pinMode ? 'tool-pill active' : 'tool-pill'}
+              aria-pressed={pinMode}
+              title="Drag joint pins to inspect custom angles without changing your fit report"
+              onClick={togglePinMode}
+            >
+              <Crosshair size={14} />
+              <span>{pinMode ? 'Done checking' : 'Pin check'}</span>
+            </button>
+            <button
+              type="button"
               aria-label="Show angles"
               aria-pressed={labels}
-              title="Toggle angles"
+              title="Toggle angle callouts"
               onClick={() => setLabels(!labels)}
             >
               {labels ? <Eye size={17} /> : <EyeOff size={17} />}
             </button>
             {document.fullscreenEnabled && (
               <button
+                type="button"
                 aria-label={expanded ? 'Exit full screen' : 'Full screen'}
                 onClick={() =>
                   expanded ? document.exitFullscreen() : player.current?.requestFullscreen()
@@ -287,8 +328,8 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
               width: '100%',
               height: 'auto',
               display: 'block',
-              touchAction: 'none',
-              cursor: draggingKey ? 'grabbing' : 'grab',
+              touchAction: pinMode ? 'none' : 'pan-y',
+              cursor: pinMode ? (draggingKey ? 'grabbing' : 'grab') : 'default',
             }}
             aria-label="Interactive biomechanical cycling skeleton viewfinder"
           />
@@ -296,19 +337,25 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
       </div>
       <div className="playback">
         <button
+          type="button"
           className="play-toggle"
           aria-label={isPlaying ? 'Pause' : 'Play'}
           onClick={() => {
             resetPins();
+            setPinMode(false);
             setIsPlaying(!isPlaying);
           }}
         >
-          {isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
+          {isPlaying ? (
+            <Pause size={15} fill="currentColor" />
+          ) : (
+            <Play size={15} fill="currentColor" />
+          )}
         </button>
         <input
           type="range"
           className="scrubber"
-          aria-label="Pose frame"
+          aria-label="Pedal stroke frame"
           min={0}
           max={frames.length - 1}
           value={frameIdx}
@@ -325,12 +372,13 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
         <div className="frame-stops">
           {(
             [
-              ['TDC', tdcFrameIndex, 'Top dead center'],
-              ['BDC', bdcFrameIndex, 'Bottom dead center'],
-              ['Max ext.', maxExtFrameIndex, 'Maximum extension'],
+              ['Top', tdcFrameIndex, 'Top of stroke (TDC — closed hip check)'],
+              ['Bottom', bdcFrameIndex, 'Bottom of stroke (BDC — knee bend check)'],
+              ['Max reach', maxExtFrameIndex, 'Peak leg extension (~5:30 clock position)'],
             ] as const
           ).map(([text, index, title]) => (
             <button
+              type="button"
               key={text}
               title={title}
               aria-label={title}
@@ -341,7 +389,7 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
             </button>
           ))}
           {manualOverride && (
-            <button aria-label="Reset pins" onClick={resetPins}>
+            <button type="button" aria-label="Reset pins" title="Reset pins" onClick={resetPins}>
               <RotateCcw size={14} />
             </button>
           )}

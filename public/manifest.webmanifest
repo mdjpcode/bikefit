@@ -4,7 +4,7 @@
   "description": "Biomechanics bike-fit video analysis, millimeter wrench adjustments, and 6-hour endurance aero position tracker.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f5f7fb",
-  "theme_color": "#ffffff",
+  "background_color": "#f9f9ff",
+  "theme_color": "#f9f9ff",
   "orientation": "any"
 }

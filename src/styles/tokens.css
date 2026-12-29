@@ -1,44 +1,98 @@
 :root {
-  /* Swiss Precision Studio Surfaces */
-  --bg-page: #f5f7fb;
-  --bg-surface: #ffffff;
-  --bg-subtle: #eff3f9;
-  --bg-hover: #e7edf7;
-  --bg-dark-hud: #0f1318;
-  --bg-dark-hud-elevated: #171d26;
+  /* Material Design 3 Color Roles — Indigo/Cobalt Precision Seed (#2B59C3) */
+  --md-sys-color-primary: #2b59c3;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #d8e2ff;
+  --md-sys-color-on-primary-container: #001a41;
 
-  /* Ink & Typography */
-  --ink-primary: #111d34;
-  --ink-secondary: #43526a;
-  --ink-muted: #64738a;
-  --ink-inverse: #f4f6f8;
-  --ink-inverse-muted: #98a3b3;
+  --md-sys-color-secondary: #565e71;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #dae2f9;
+  --md-sys-color-on-secondary-container: #131c2b;
 
-  /* Borders */
-  --border-subtle: #dee5ef;
-  --border-strong: #d3ddea;
-  --border-dark: #252e3a;
+  --md-sys-color-tertiary: #006b54;
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: #a8f2d8;
+  --md-sys-color-on-tertiary-container: #002118;
 
-  /* Functional Telemetry Accents */
-  --accent-primary: #265cff;
-  --accent-primary-hover: #1446db;
-  --accent-primary-soft: #ebf1ff;
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
 
-  --status-optimal: #007f60;
-  --status-optimal-soft: #e6f5ee;
-  --status-warn: #99600e;
-  --status-warn-soft: #fff8e9;
-  --status-danger: #c8322b;
-  --status-danger-soft: #fbeae9;
+  --md-sys-color-warning: #855300;
+  --md-sys-color-warning-container: #ffdea8;
+  --md-sys-color-on-warning-container: #2a1800;
 
-  /* Fonts */
-  --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: Inter, system-ui, sans-serif;
+  /* Material Design 3 Tonal Surface Hierarchy */
+  --md-sys-color-surface: #f9f9ff;
+  --md-sys-color-surface-dim: #d9dae3;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #f2f3fa;
+  --md-sys-color-surface-container: #eceef5;
+  --md-sys-color-surface-container-high: #e6e8f0;
+  --md-sys-color-surface-container-highest: #e0e2ec;
 
-  /* Radii & Elevation */
-  --radius-sm: 9px;
-  --radius-md: 10px;
-  --radius-lg: 18px;
-  --shadow-sm: 0 3px 10px #19366105, 0 1px 2px #19366105;
-  --shadow-md: 0 6px 20px rgba(20, 22, 25, 0.07);
+  --md-sys-color-on-surface: #191b23;
+  --md-sys-color-on-surface-variant: #44474f;
+  --md-sys-color-outline: #74777f;
+  --md-sys-color-outline-variant: #c4c6d0;
+
+  --md-sys-color-inverse-surface: #2e3038;
+  --md-sys-color-inverse-on-surface: #f0f0f7;
+  --md-sys-color-inverse-primary: #adc6ff;
+
+  /* Material Design 3 Shape Scale */
+  --md-sys-shape-corner-xs: 4px;
+  --md-sys-shape-corner-sm: 8px;
+  --md-sys-shape-corner-md: 12px;
+  --md-sys-shape-corner-lg: 16px;
+  --md-sys-shape-corner-xl: 28px;
+  --md-sys-shape-corner-full: 9999px;
+
+  /* Material Design 3 Elevation Levels */
+  --md-sys-elevation-1: 0 1px 2px rgba(25, 27, 35, 0.08), 0 1px 3px 1px rgba(25, 27, 35, 0.05);
+  --md-sys-elevation-2: 0 1px 2px rgba(25, 27, 35, 0.1), 0 2px 6px 2px rgba(25, 27, 35, 0.07);
+  --md-sys-elevation-3: 0 1px 3px rgba(25, 27, 35, 0.12), 0 4px 8px 3px rgba(25, 27, 35, 0.08);
+
+  /* Material Design 3 Typography */
+  --md-sys-typescale-font: 'Roboto', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* Semantic aliases for existing components */
+  --bg-page: var(--md-sys-color-surface);
+  --bg-surface: var(--md-sys-color-surface-container-lowest);
+  --bg-subtle: var(--md-sys-color-surface-container);
+  --bg-hover: var(--md-sys-color-surface-container-high);
+  --bg-dark-hud: #11131a;
+  --bg-dark-hud-elevated: #1b1e28;
+
+  --ink-primary: var(--md-sys-color-on-surface);
+  --ink-secondary: var(--md-sys-color-on-surface-variant);
+  --ink-muted: #5c606a;
+  --ink-inverse: var(--md-sys-color-inverse-on-surface);
+  --ink-inverse-muted: #b0b6c6;
+
+  --border-subtle: var(--md-sys-color-outline-variant);
+  --border-strong: var(--md-sys-color-outline);
+  --border-dark: #2c3140;
+
+  --accent-primary: var(--md-sys-color-primary);
+  --accent-primary-hover: #2149a6;
+  --accent-primary-soft: var(--md-sys-color-primary-container);
+
+  --status-optimal: var(--md-sys-color-tertiary);
+  --status-optimal-soft: var(--md-sys-color-tertiary-container);
+  --status-warn: var(--md-sys-color-warning);
+  --status-warn-soft: var(--md-sys-color-warning-container);
+  --status-danger: var(--md-sys-color-error);
+  --status-danger-soft: var(--md-sys-color-error-container);
+
+  --font-sans: var(--md-sys-typescale-font);
+  --font-mono: var(--md-sys-typescale-font);
+
+  --radius-sm: var(--md-sys-shape-corner-sm);
+  --radius-md: var(--md-sys-shape-corner-md);
+  --radius-lg: var(--md-sys-shape-corner-lg);
+  --shadow-sm: var(--md-sys-elevation-1);
+  --shadow-md: var(--md-sys-elevation-3);
 }

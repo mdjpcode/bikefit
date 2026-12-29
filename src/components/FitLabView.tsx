@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Activity,
@@ -6,9 +6,7 @@ import {
   Camera,
   ChevronDown,
   Layers,
-  Lightbulb,
   Ruler,
-  Info,
   ArrowRight,
   CheckCircle2,
   Download,
@@ -16,6 +14,7 @@ import {
   Save,
   Sliders,
   Sparkles,
+  Wrench,
 } from 'lucide-react';
 import { DEMO_SCENARIOS, type DemoScenario } from '../demo/scenarios';
 import { downloadBlobLocally } from '../services/storage';
@@ -28,6 +27,7 @@ import type {
   TTTRuleset,
 } from '../engine/types';
 import { KinematicCanvas } from './KinematicCanvas';
+import { WrenchGuideView } from './WrenchGuideView';
 
 function GeometrySlider(props: React.InputHTMLAttributes<HTMLInputElement>) {
   const percent =
@@ -35,59 +35,155 @@ function GeometrySlider(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} style={{ '--value': percent + '%' } as React.CSSProperties} />;
 }
 
+const FRIENDLY_METRIC_NAMES: Record<string, { title: string; hint: string }> = {
+  bdc_knee_flexion: {
+    title: 'Knee bend (bottom of stroke)',
+    hint: 'BDC · 3D-adjusted',
+  },
+  tdc_knee_flexion: {
+    title: 'Knee bend (top of stroke)',
+    hint: 'TDC peak flexion',
+  },
+  hip_closed_tdc: {
+    title: 'Hip clearance (top of stroke)',
+    hint: 'Closed hip angle',
+  },
+  torso_angle: {
+    title: 'Back / torso angle',
+    hint: 'Above horizontal',
+  },
+  shoulder_angle: {
+    title: 'Shoulder reach angle',
+    hint: 'Hip–shoulder–elbow',
+  },
+  elbow_included: {
+    title: 'Elbow bend',
+    hint: '180° = locked straight',
+  },
+  forearm_pitch: {
+    title: 'Forearm tilt',
+    hint: 'Aero extension angle',
+  },
+  foot_pitch_bdc: {
+    title: 'Ankle / foot angle',
+    hint: '+ = toe pointed down',
+  },
+};
+
+export interface PreviewDiffItem {
+  label: string;
+  before: string;
+  after: string;
+  delta: string;
+}
+
 interface FitLabViewProps {
   bikes: BikeConfig[];
   onSelectBike: (id: string) => void;
   onCapture: () => void;
-  onReview: () => void;
+  onOpenQuickSetup: () => void;
   activeScenarioId?: string;
   onSelectScenario: (scenario: DemoScenario | null) => void;
   source: 'Demo' | 'Capture' | 'Simulation';
   bike: BikeConfig;
   frames: PoseFrame[];
   report: FitAnalysisReport;
+  baselineScore?: number;
+  previewDiffs: PreviewDiffItem[];
+  hasCapture: boolean;
+  justCapturedTitle?: string | null;
+  onDismissJustCaptured?: () => void;
   onUpdateBike: (patch: Partial<BikeConfig>) => void;
   onResetScenario: () => void;
   onApplyTopFixes: () => void;
   onSaveBike?: () => void;
-  onGoToWrenchGuide: () => void;
 }
 
 export const FitLabView: React.FC<FitLabViewProps> = ({
   bikes,
   onSelectBike,
   onCapture,
-  onReview,
+  onOpenQuickSetup,
   activeScenarioId,
   onSelectScenario,
   bike,
   frames,
   report,
+  baselineScore,
+  previewDiffs,
+  hasCapture,
+  justCapturedTitle,
+  onDismissJustCaptured,
   onUpdateBike,
   onResetScenario,
   onApplyTopFixes,
   onSaveBike,
   source,
-  onGoToWrenchGuide,
 }) => {
   const [manualPins, setManualPins] = useState<PoseFrameLandmarks | null>(null);
+  const [subView, setSubView] = useState<'tune' | 'wrench'>('tune');
+  const stageTopRef = useRef<HTMLDivElement>(null);
+  const workspaceTabsRef = useRef<HTMLDivElement>(null);
   const isDemo = source === 'Demo';
 
-  const manualAngles = useMemo(() => (manualPins ? computeJointAngles(manualPins) : null), [manualPins]);
+  const manualAngles = useMemo(
+    () => (manualPins ? computeJointAngles(manualPins) : null),
+    [manualPins]
+  );
 
   const { calibration } = report.kinematics;
   const scoreTone =
     report.overallScore >= 85 ? 'optimal' : report.overallScore >= 70 ? 'warn' : 'danger';
+  const topRecommendation = report.recommendations[0];
   const hasApplicableFix = report.recommendations.some((r) => Boolean(r.simulatedBikePatch));
+  const isPreviewing = !isDemo && previewDiffs.length > 0;
+  const scoreDelta =
+    isPreviewing && baselineScore !== undefined ? report.overallScore - baselineScore : null;
+
+  const setupDone = !report.needsConfirmation;
+  const hasWrenchActions = report.recommendations.length > 0;
+
+  const plainVerdict = useMemo(() => {
+    if (report.hardStopAlert.triggered) {
+      return 'Automated adjustments are paused because of a logged safety flag. Review the guidance below before changing your bike.';
+    }
+    if (report.needsConfirmation) {
+      return 'Quickly confirm your height, inseam, and bike specs (~1 min) to unlock tailored millimetre adjustments.';
+    }
+    if (calibration.estimatedFeet) {
+      return 'Foot tracking was estimated in this clip — check your angles below or re-film with clear shoe visibility.';
+    }
+    if (topRecommendation) {
+      return `${topRecommendation.title} (${topRecommendation.exactDelta}) is your #1 highest-impact change.`;
+    }
+    if (report.findings.length > 0) {
+      return report.findings[0].summary;
+    }
+    return 'All tracked joint angles sit within your personalized target window.';
+  }, [report, calibration.estimatedFeet, topRecommendation]);
+
+  const jumpToWrench = () => {
+    setSubView('wrench');
+    requestAnimationFrame(() => {
+      workspaceTabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
+  const previewPatchAndShow = (patch: Partial<BikeConfig>) => {
+    setManualPins(null);
+    onUpdateBike(patch);
+    stageTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
-    <div className="stack-md lab">
+    <div className="stack-md lab" ref={stageTopRef}>
+      {/* Compact Header with Bike Switcher & ONE Primary CTA */}
       <div className="page-header lab-header">
         <div className="lab-title">
-          <h1>{isDemo ? 'Demo lab' : 'Fit Lab'}</h1>
+          <h1>{isDemo ? 'Demo Example' : 'Fit Studio'}</h1>
           {!isDemo && (
-            <label className="bike-switch">
-              <Bike size={19} />
+            <label className="bike-switch" title="Switch active bike">
+              <Bike size={18} />
               <span>{bike.name}</span>
               <ChevronDown size={15} />
               <select
@@ -110,36 +206,13 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
             className="btn"
             onClick={() => onSelectScenario(isDemo ? null : DEMO_SCENARIOS[0])}
           >
-            <Layers size={16} />
-            {isDemo ? 'Return to My Fit' : 'Demos'}
+            <Layers size={15} />
+            {isDemo ? 'Exit demo' : 'Try demo'}
           </button>
-          {(isDemo || onSaveBike || manualPins) && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                setManualPins(null);
-                onResetScenario();
-              }}
-            >
-              <RotateCcw size={15} /> Reset
-            </button>
-          )}
-          {hasApplicableFix && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                setManualPins(null);
-                onApplyTopFixes();
-              }}
-            >
-              <Sparkles size={15} /> Preview adjustment
-            </button>
-          )}
           <button
             type="button"
             className="btn"
+            title="Download full fit report as JSON"
             onClick={() =>
               downloadBlobLocally(
                 new Blob([JSON.stringify({ source, bike, report }, null, 2)], {
@@ -149,45 +222,166 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
               )
             }
           >
-            <Download size={16} /> Export
+            <Download size={15} /> Export
           </button>
           {!isDemo && (
-            <button className="btn btn-primary" onClick={onCapture}>
-              <Camera size={17} /> New capture
+            <button type="button" className="btn btn-primary" onClick={onCapture}>
+              <Camera size={16} /> {hasCapture ? 'New capture' : 'Capture video'}
             </button>
           )}
         </div>
       </div>
-      {isDemo && (
-        <div className="alert alert-info">
-          Demo data stays separate from your garage, history and sync.
+
+      {/* Guided 3-Step Journey Strip (hidden in Demo mode) */}
+      {!isDemo && (
+        <div className="workflow-strip" aria-label="Fit workflow progress">
+          <button
+            type="button"
+            className={`workflow-pill ${setupDone ? 'done' : 'current'}`}
+            onClick={onOpenQuickSetup}
+          >
+            <span className="pill-num">{setupDone ? <CheckCircle2 size={14} /> : '1'}</span>
+            <div>
+              <strong>{setupDone ? 'Setup confirmed' : 'Confirm setup'}</strong>
+              <small>{setupDone ? 'Edit body or bike specs' : '~1 min to unlock wrench steps'}</small>
+            </div>
+          </button>
+          <button
+            type="button"
+            className={`workflow-pill ${hasCapture ? 'done' : setupDone ? 'current' : ''}`}
+            onClick={onCapture}
+          >
+            <span className="pill-num">{hasCapture ? <CheckCircle2 size={14} /> : '2'}</span>
+            <div>
+              <strong>{hasCapture ? 'Video captured' : 'Capture side video'}</strong>
+              <small>
+                {hasCapture ? 'Record another after changes' : 'Or explore simulation below'}
+              </small>
+            </div>
+          </button>
+          <button
+            type="button"
+            className={`workflow-pill ${setupDone && hasCapture ? 'current' : ''}`}
+            onClick={jumpToWrench}
+          >
+            <span className="pill-num">3</span>
+            <div>
+              <strong>
+                Wrench plan
+                {hasWrenchActions ? ` (${report.recommendations.length})` : ''}
+              </strong>
+              <small>
+                {setupDone
+                  ? hasWrenchActions
+                    ? 'Step-by-step mm & torque guide'
+                    : 'No changes needed right now'
+                  : 'Unlocks after step 1'}
+              </small>
+            </div>
+          </button>
         </div>
       )}
+
+      {/* Just Captured Success Banner */}
+      {!isDemo && justCapturedTitle && (
+        <div className="alert alert-optimal review-alert" role="status">
+          <div className="row-wrap">
+            <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+            <div>
+              <strong>Clip analyzed:</strong> {justCapturedTitle}. Your tracked pose is loaded below.
+            </div>
+          </div>
+          {onDismissJustCaptured && (
+            <button type="button" className="btn btn-sm" onClick={onDismissJustCaptured}>
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Demo Banner & Scenario Selector */}
       {isDemo && (
-        <div className="scenario-grid" role="tablist" aria-label="Demo scenarios">
-          {DEMO_SCENARIOS.map((sc) => {
-            const active = sc.id === activeScenarioId;
-            return (
-              <button
-                key={sc.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`scenario-btn ${active ? 'active' : ''}`}
-                onClick={() => {
-                  setManualPins(null);
-                  onSelectScenario(sc);
-                }}
-              >
-                <div className="row-wrap" style={{ justifyContent: 'space-between', width: '100%' }}>
-                  <span className="badge badge-primary">{sc.badge}</span>
-                  {active && <span className="badge badge-neutral">Active</span>}
-                </div>
-                <div className="scenario-btn-title">{sc.name}</div>
-                <div className="scenario-btn-sub">{sc.subtitle}</div>
+        <>
+          <div className="alert alert-info">
+            <div>
+              <strong>Demo mode:</strong> Explore realistic bike-fit examples safely. Nothing here
+              touches your garage or history.
+            </div>
+          </div>
+          <div className="scenario-grid" role="tablist" aria-label="Demo scenarios">
+            {DEMO_SCENARIOS.map((sc) => {
+              const active = sc.id === activeScenarioId;
+              return (
+                <button
+                  key={sc.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`scenario-btn ${active ? 'active' : ''}`}
+                  onClick={() => {
+                    setManualPins(null);
+                    onSelectScenario(sc);
+                  }}
+                >
+                  <div
+                    className="row-wrap"
+                    style={{ justifyContent: 'space-between', width: '100%' }}
+                  >
+                    <span className="badge badge-primary">{sc.badge}</span>
+                    {active && <span className="badge badge-neutral">Active</span>}
+                  </div>
+                  <div className="scenario-btn-title">{sc.name}</div>
+                  <div className="scenario-btn-sub">{sc.subtitle}</div>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {/* Sticky Before -> After Preview Banner */}
+      {isPreviewing && (
+        <div className="preview-diff-bar" role="status">
+          <div className="preview-diff-info">
+            <div className="row-wrap" style={{ gap: 8 }}>
+              <span className="badge badge-primary">What-if preview</span>
+              {scoreDelta !== null && scoreDelta !== 0 && (
+                <span className={`badge ${scoreDelta > 0 ? 'badge-optimal' : 'badge-warn'} mono`}>
+                  Score {baselineScore} → {report.overallScore} ({scoreDelta > 0 ? '+' : ''}
+                  {scoreDelta})
+                </span>
+              )}
+              {hasCapture && (
+                <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                  Simulated from your tweak (Discard returns to your capture)
+                </span>
+              )}
+            </div>
+            <div className="preview-diff-chips">
+              {previewDiffs.map((d) => (
+                <span key={d.label} className="diff-chip mono">
+                  {d.label}: {d.before} → <strong>{d.after}</strong> ({d.delta})
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="row-wrap">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setManualPins(null);
+                onResetScenario();
+              }}
+            >
+              <RotateCcw size={14} /> Discard
+            </button>
+            {onSaveBike && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={onSaveBike}>
+                <Save size={14} /> Save to {bike.name}
               </button>
-            );
-          })}
+            )}
+          </div>
         </div>
       )}
 
@@ -201,12 +395,12 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
         </div>
       )}
 
-      {/* Main Split: Kinematic Canvas + Live Metric Gauges */}
+      {/* Main Hero: Motion Canvas + Score & Next Best Action */}
       <div className="lab-layout">
         <div className="lab-column">
           <div className="motion-panel">
             <KinematicCanvas
-              source={source}
+              source={isPreviewing ? 'Preview' : source}
               estimatedFeet={report.kinematics.calibration.estimatedFeet}
               frames={frames}
               bike={bike}
@@ -219,206 +413,17 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
             {manualAngles && (
               <div className="alert alert-info">
                 <div>
-                  <strong>Manual Pin Verification Active:</strong> Knee{' '}
-                  <span className="mono">{Math.round(manualAngles.kneeFlexionDeg)}° flex</span> · Hip{' '}
-                  <span className="mono">{Math.round(manualAngles.hipAngleDeg)}°</span> · Torso{' '}
+                  <strong>Pin protractor readout (does not alter report):</strong> Knee{' '}
+                  <span className="mono">{Math.round(manualAngles.kneeFlexionDeg)}° bend</span> ·
+                  Hip <span className="mono">{Math.round(manualAngles.hipAngleDeg)}°</span> · Torso{' '}
                   <span className="mono">{Math.round(manualAngles.torsoAngleDeg)}°</span> · Elbow{' '}
                   <span className="mono">{Math.round(manualAngles.elbowIncludedDeg)}°</span>
                 </div>
               </div>
             )}
           </div>
-          <div className="card geometry">
-            <div className="card-header">
-              <div>
-                <h2 className="card-title">
-                  <Sliders size={16} /> Bike geometry
-                </h2>
-                <p className="card-subtitle">
-                  {isDemo
-                    ? 'Adjustments affect this example only.'
-                    : onSaveBike
-                      ? 'Save before leaving Fit Lab or Adjustments to keep your changes.'
-                      : 'Preview changes here. Save to keep them in your garage.'}
-                </p>
-              </div>
-              <span className="badge badge-neutral mono" title="Seat tube angle and head tube angle">
-                STA {bike.seatTubeAngleDeg}° · HTA {bike.headTubeAngleDeg}°
-              </span>
-            </div>
-
-            {onSaveBike && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={onSaveBike}
-                style={{ marginBottom: 14 }}
-              >
-                <Save size={15} /> Save Changes to Garage
-              </button>
-            )}
-            <div className="grid-2 grid-2-equal">
-              <div className="field-group">
-                <label className="field-label" htmlFor="sim-saddle-h">
-                  <span>Saddle height</span>
-                  <span className="mono">{bike.saddleHeightMm} mm</span>
-                </label>
-                <GeometrySlider
-                  id="sim-saddle-h"
-                  type="range"
-                  min={660}
-                  max={820}
-                  step={1}
-                  value={bike.saddleHeightMm}
-                  onChange={(e) => onUpdateBike({ saddleHeightMm: Number(e.target.value) })}
-                />
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="sim-saddle-sb">
-                  <span>Saddle setback</span>
-                  <span className="mono">{bike.saddleSetbackMm} mm</span>
-                </label>
-                <GeometrySlider
-                  id="sim-saddle-sb"
-                  type="range"
-                  min={95}
-                  max={235}
-                  step={1}
-                  value={bike.saddleSetbackMm}
-                  onChange={(e) => onUpdateBike({ saddleSetbackMm: Number(e.target.value) })}
-                />
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="sim-stack">
-                  <span>{bike.discipline === 'ttt' ? 'Arm pad stack' : 'Handlebar stack'}</span>
-                  <span className="mono">{bike.cockpitStackMm} mm</span>
-                </label>
-                <GeometrySlider
-                  id="sim-stack"
-                  type="range"
-                  min={530}
-                  max={730}
-                  step={5}
-                  value={bike.cockpitStackMm}
-                  onChange={(e) => onUpdateBike({ cockpitStackMm: Number(e.target.value) })}
-                />
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="sim-reach">
-                  <span>{bike.discipline === 'ttt' ? 'Arm pad reach' : 'Cockpit reach'}</span>
-                  <span className="mono">{bike.cockpitReachMm} mm</span>
-                </label>
-                <GeometrySlider
-                  id="sim-reach"
-                  type="range"
-                  min={420}
-                  max={600}
-                  step={5}
-                  value={bike.cockpitReachMm}
-                  onChange={(e) => onUpdateBike({ cockpitReachMm: Number(e.target.value) })}
-                />
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="sim-crank">
-                  <span>Crank length</span>
-                  <span className="mono">{bike.crankLengthMm} mm</span>
-                </label>
-                <select
-                  id="sim-crank"
-                  className="select"
-                  value={bike.crankLengthMm}
-                  onChange={(e) => onUpdateBike({ crankLengthMm: Number(e.target.value) })}
-                >
-                  {[155, 160, 165, 167.5, 170, 172.5, 175].map((len) => (
-                    <option key={len} value={len}>
-                      {len} mm
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {bike.discipline === 'ttt' && (
-                <div className="field-group">
-                  <label className="field-label" htmlFor="sim-ext-tilt">
-                    <span>Extension tilt</span>
-                    <span className="mono">+{bike.extensionTiltDeg}°</span>
-                  </label>
-                  <GeometrySlider
-                    id="sim-ext-tilt"
-                    type="range"
-                    min={0}
-                    max={30}
-                    step={1}
-                    value={bike.extensionTiltDeg}
-                    onChange={(e) => onUpdateBike({ extensionTiltDeg: Number(e.target.value) })}
-                  />
-                </div>
-              )}
-
-              {bike.discipline === 'ttt' && (
-                <div className="field-group">
-                  <label className="field-label" htmlFor="sim-ttt-rule">
-                    <span>2026 TT rules</span>
-                  </label>
-                  <select
-                    id="sim-ttt-rule"
-                    className="select"
-                    value={bike.tttRuleset}
-                    onChange={(e) => onUpdateBike({ tttRuleset: e.target.value as TTTRuleset })}
-                  >
-                    <option value="ironman_wt">IRONMAN / World Triathlon 2026</option>
-                    <option value="uk_ctt">UK CTT (England &amp; Wales Club/Open)</option>
-                    <option value="uci_cat1">UCI 2026 Cat 1 (&lt;180 cm)</option>
-                    <option value="uci_cat2">UCI 2026 Cat 2 (180–189.9 cm)</option>
-                    <option value="uci_cat3">UCI 2026 Cat 3 (≥190 cm)</option>
-                    <option value="uci_default">UCI 2026 Default (Setback &lt;50 mm)</option>
-                  </select>
-                </div>
-              )}
-
-              {bike.discipline === 'gravel_commuter' && (
-                <div className="field-group">
-                  <label className="field-label" htmlFor="sim-cargo">
-                    <span>Cargo</span>
-                  </label>
-                  <select
-                    id="sim-cargo"
-                    className="select"
-                    value={bike.cargoMode}
-                    onChange={(e) =>
-                      onUpdateBike({
-                        cargoMode: e.target.value as BikeConfig['cargoMode'],
-                        cargoWeightKg: e.target.value === 'unloaded_light' ? 0 : bike.cargoWeightKg,
-                      })
-                    }
-                  >
-                    <option value="unloaded_light">Unloaded / Light (&lt;10% BW)</option>
-                    <option value="heavy_backpack">Backpack (heavy at ≥10% body weight)</option>
-                    <option value="rear_panniers">Balanced Rear Rack Panniers</option>
-                  </select>
-                  <label className="field-label" htmlFor="cargo-weight">
-                    Cargo weight (kg)
-                  </label>
-                  <input
-                    id="cargo-weight"
-                    className="input mono"
-                    type="number"
-                    min={0}
-                    step={0.5}
-                    value={bike.cargoWeightKg}
-                    onChange={(e) =>
-                      onUpdateBike({ cargoWeightKg: Math.max(0, Number(e.target.value)) })
-                    }
-                  />
-                </div>
-              )}
-            </div>
-          </div>
         </div>
+
         <div className="lab-column">
           <div className="stack-md summary-panel">
             <div className="card score-card">
@@ -439,23 +444,21 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
                   <strong>{report.overallScore}</strong>
                   <small>/ 100</small>
                 </div>
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <h2>Fit score</h2>
                   <span>
-                    {source === 'Demo'
+                    {isDemo
                       ? bike.name
-                      : source === 'Capture'
-                        ? 'Last capture'
-                        : 'Simulation'}
-                    {report.needsConfirmation && ' · Unconfirmed'}
+                      : isPreviewing
+                        ? 'What-if preview'
+                        : source === 'Capture'
+                          ? 'From your video capture'
+                          : 'Simulated from bike specs'}
                   </span>
-                  {report.needsConfirmation && (
-                    <button className="review-link" onClick={onReview}>
-                      <Ruler size={15} /> Review measurements <ArrowRight size={14} />
-                    </button>
-                  )}
+                  <p className="verdict-copy">{plainVerdict}</p>
                 </div>
               </div>
+
               <div className="score-stats">
                 <div>
                   <span>Cadence</span>
@@ -463,14 +466,14 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
                     {calibration.cadenceRpm} <small>rpm</small>
                   </b>
                 </div>
-                <div title="Vertical hip movement">
-                  <span>Hip travel</span>
+                <div title="Vertical hip movement during pedaling (under 15 mm is steady)">
+                  <span>Hip bounce</span>
                   <b>
                     {report.kinematics.hipVerticalTravelMm} <small>mm</small>
                   </b>
                 </div>
                 <div>
-                  <span>2026 rules</span>
+                  <span>Event rules</span>
                   <b className={report.regulatory.allPassed ? 'optimal' : 'warn'}>
                     {report.regulatory.allPassed ? (
                       <CheckCircle2 size={16} />
@@ -481,30 +484,73 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
                       ? 'Open'
                       : report.regulatory.allPassed
                         ? 'Pass'
-                        : 'Review'}
+                        : 'Check'}
                   </b>
                 </div>
               </div>
+
+              {/* Contextual Primary Action inside Score Card */}
+              <div className="row-wrap" style={{ marginBottom: 10 }}>
+                {report.needsConfirmation && !isDemo ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ width: '100%' }}
+                    onClick={onOpenQuickSetup}
+                  >
+                    <Ruler size={15} /> Confirm setup to unlock wrench plan
+                  </button>
+                ) : hasApplicableFix ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ flex: 1 }}
+                      onClick={() => {
+                        setManualPins(null);
+                        onApplyTopFixes();
+                      }}
+                    >
+                      <Sparkles size={15} /> Preview #1 fix
+                    </button>
+                    <button type="button" className="btn" onClick={jumpToWrench}>
+                      <Wrench size={15} /> Wrench steps
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ width: '100%' }}
+                    onClick={jumpToWrench}
+                  >
+                    <Wrench size={15} /> View wrench &amp; adaptation plan <ArrowRight size={14} />
+                  </button>
+                )}
+              </div>
+
               <details className="calibration">
                 <summary>
-                  Analysis details <ChevronDown size={15} />
+                  Tracking &amp; calibration details <ChevronDown size={15} />
                 </summary>
                 <p>
-                  {calibration.fps} fps · Aspect {calibration.pedalCircleAspectRatio} · Yaw{' '}
-                  {calibration.estimatedYawDeg}° · {report.kinematics.cycleCount} full strokes
+                  {calibration.fps} fps · Pedal circle ratio {calibration.pedalCircleAspectRatio} ·
+                  Camera yaw {calibration.estimatedYawDeg}° · {report.kinematics.cycleCount} full
+                  strokes
                 </p>
-                <p>Hip travel target below 15 mm. Flag at 40 mm or more.</p>
+                <p>Steady hips stay under 15 mm vertical bounce; 40 mm+ flags excess rocking.</p>
                 <p>{report.regulatory.rulesetLabel}</p>
-                <p>Drag a joint to check its angle. Manual changes leave your score unchanged.</p>
               </details>
             </div>
+
             {report.kinematics.calibration.warnings.map((warning) => (
               <div className="alert alert-warn" key={warning}>
                 {warning}
               </div>
             ))}
+
             {report.scoreCapsApplied.length > 0 && (
-              <div className="alert alert-warn" style={{ marginBottom: 12, padding: '9px 12px' }}>
+              <div className="alert alert-warn" style={{ padding: '10px 12px' }}>
                 <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
                 <div style={{ fontSize: 12.5 }}>
                   {report.scoreCapsApplied.map((cap) => (
@@ -513,75 +559,244 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      </div>
 
-            <div className="card insights">
-              <h2 className="card-title">
-                <Lightbulb size={19} /> Fit insights
-              </h2>
-              <div className="stack-sm">
-                {report.findings.length === 0 ? (
-                  <div
-                    className={
-                      report.needsConfirmation || calibration.estimatedFeet
-                        ? 'alert alert-info'
-                        : 'alert alert-optimal'
-                    }
+      {/* Unified Sub-Workspace Switcher: Tune & Angles vs Wrench Plan */}
+      <div className="workspace-tabs" ref={workspaceTabsRef} role="tablist" aria-label="Fit studio sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === 'tune'}
+          className={`workspace-tab ${subView === 'tune' ? 'active' : ''}`}
+          onClick={() => setSubView('tune')}
+        >
+          <Sliders size={15} />
+          <span>Tune &amp; Joint Angles</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === 'wrench'}
+          className={`workspace-tab ${subView === 'wrench' ? 'active' : ''}`}
+          onClick={() => setSubView('wrench')}
+        >
+          <Wrench size={15} />
+          <span>Wrench Plan</span>
+          {hasWrenchActions && <span className="tab-count">{report.recommendations.length}</span>}
+        </button>
+      </div>
+
+      {subView === 'tune' ? (
+        <div className="grid-2 grid-2-equal" style={{ alignItems: 'start' }}>
+          {/* Interactive What-If Geometry Sliders */}
+          <div className="card geometry">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">
+                  <Sliders size={16} /> What-if bike tweaks
+                </h2>
+                <p className="card-subtitle">
+                  {isDemo
+                    ? 'Drag sliders to see how changes affect this example.'
+                    : 'Drag any slider to preview changes live on the skeleton above.'}
+                </p>
+              </div>
+              {(isDemo || isPreviewing) && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setManualPins(null);
+                    onResetScenario();
+                  }}
+                >
+                  <RotateCcw size={13} /> Reset
+                </button>
+              )}
+            </div>
+
+            <div className="stack-md" style={{ gap: 18, marginTop: 14 }}>
+              <div className="field-group">
+                <label className="field-label" htmlFor="sim-saddle-h">
+                  <span>Saddle height (crank axle to saddle top)</span>
+                  <span className="mono">{bike.saddleHeightMm} mm</span>
+                </label>
+                <GeometrySlider
+                  id="sim-saddle-h"
+                  type="range"
+                  min={660}
+                  max={820}
+                  step={1}
+                  value={bike.saddleHeightMm}
+                  onChange={(e) => onUpdateBike({ saddleHeightMm: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="sim-saddle-sb">
+                  <span>Saddle setback (horizontal behind crank)</span>
+                  <span className="mono">{bike.saddleSetbackMm} mm</span>
+                </label>
+                <GeometrySlider
+                  id="sim-saddle-sb"
+                  type="range"
+                  min={95}
+                  max={235}
+                  step={1}
+                  value={bike.saddleSetbackMm}
+                  onChange={(e) => onUpdateBike({ saddleSetbackMm: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="sim-stack">
+                  <span>{bike.discipline === 'ttt' ? 'Arm pad height (stack)' : 'Handlebar height (stack)'}</span>
+                  <span className="mono">{bike.cockpitStackMm} mm</span>
+                </label>
+                <GeometrySlider
+                  id="sim-stack"
+                  type="range"
+                  min={530}
+                  max={730}
+                  step={5}
+                  value={bike.cockpitStackMm}
+                  onChange={(e) => onUpdateBike({ cockpitStackMm: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="sim-reach">
+                  <span>{bike.discipline === 'ttt' ? 'Arm pad reach' : 'Handlebar reach'}</span>
+                  <span className="mono">{bike.cockpitReachMm} mm</span>
+                </label>
+                <GeometrySlider
+                  id="sim-reach"
+                  type="range"
+                  min={420}
+                  max={600}
+                  step={5}
+                  value={bike.cockpitReachMm}
+                  onChange={(e) => onUpdateBike({ cockpitReachMm: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="grid-2 grid-2-equal" style={{ gap: 12 }}>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="sim-crank">
+                    <span>Crank length</span>
+                    <span className="mono">{bike.crankLengthMm} mm</span>
+                  </label>
+                  <select
+                    id="sim-crank"
+                    className="select"
+                    value={bike.crankLengthMm}
+                    onChange={(e) => onUpdateBike({ crankLengthMm: Number(e.target.value) })}
                   >
-                    {report.needsConfirmation || calibration.estimatedFeet ? (
-                      <Info size={18} style={{ flexShrink: 0 }} />
-                    ) : (
-                      <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
-                    )}
-                    <div>
-                      <strong>
-                        {report.needsConfirmation || calibration.estimatedFeet
-                          ? 'Preliminary result'
-                          : 'Position looks balanced'}
-                      </strong>
-                      <div>
-                        {report.needsConfirmation
-                          ? 'Confirm your rider and bike measurements before relying on this score.'
-                          : calibration.estimatedFeet
-                            ? 'Foot tracking is unverified. Adjustment guidance is paused.'
-                            : 'No priority issues were flagged for this position.'}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  report.findings.slice(0, 3).map((f) => (
-                    <div
-                      key={f.id}
-                      className={`alert ${
-                        f.severity === 'critical' || f.severity === 'high'
-                          ? 'alert-danger'
-                          : f.severity === 'moderate'
-                            ? 'alert-warn'
-                            : 'alert-info'
-                      }`}
-                      style={{ padding: '10px 12px' }}
+                    {[155, 160, 165, 167.5, 170, 172.5, 175].map((len) => (
+                      <option key={len} value={len}>
+                        {len} mm
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {bike.discipline === 'ttt' && (
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="sim-ttt-rule">
+                      <span>2026 TT rules</span>
+                    </label>
+                    <select
+                      id="sim-ttt-rule"
+                      className="select"
+                      value={bike.tttRuleset}
+                      onChange={(e) => onUpdateBike({ tttRuleset: e.target.value as TTTRuleset })}
                     >
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: 13 }}>{f.title}</div>
-                        <div style={{ fontSize: 12.5, marginTop: 2 }}>{f.summary}</div>
-                      </div>
-                    </div>
-                  ))
+                      <option value="ironman_wt">IRONMAN / World Triathlon 2026</option>
+                      <option value="uk_ctt">UK CTT (England &amp; Wales)</option>
+                      <option value="uci_cat1">UCI 2026 Cat 1 (&lt;180 cm)</option>
+                      <option value="uci_cat2">UCI 2026 Cat 2 (180–189.9 cm)</option>
+                      <option value="uci_cat3">UCI 2026 Cat 3 (≥190 cm)</option>
+                      <option value="uci_default">UCI 2026 Default</option>
+                    </select>
+                  </div>
                 )}
               </div>
 
-              <button type="button" className="btn guide-btn" onClick={onGoToWrenchGuide}>
-                View adjustments
-                <ArrowRight size={15} />
-              </button>
+              {bike.discipline === 'ttt' && (
+                <div className="field-group">
+                  <label className="field-label" htmlFor="sim-ext-tilt">
+                    <span>Extension upward tilt</span>
+                    <span className="mono">+{bike.extensionTiltDeg}°</span>
+                  </label>
+                  <GeometrySlider
+                    id="sim-ext-tilt"
+                    type="range"
+                    min={0}
+                    max={30}
+                    step={1}
+                    value={bike.extensionTiltDeg}
+                    onChange={(e) => onUpdateBike({ extensionTiltDeg: Number(e.target.value) })}
+                  />
+                </div>
+              )}
+
+              {bike.discipline === 'gravel_commuter' && (
+                <div className="grid-2 grid-2-equal" style={{ gap: 12 }}>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="sim-cargo">
+                      <span>Commuter / gravel cargo</span>
+                    </label>
+                    <select
+                      id="sim-cargo"
+                      className="select"
+                      value={bike.cargoMode}
+                      onChange={(e) =>
+                        onUpdateBike({
+                          cargoMode: e.target.value as BikeConfig['cargoMode'],
+                          cargoWeightKg:
+                            e.target.value === 'unloaded_light' ? 0 : bike.cargoWeightKg,
+                        })
+                      }
+                    >
+                      <option value="unloaded_light">Unloaded / light</option>
+                      <option value="heavy_backpack">Backpack (heavy ≥10% BW)</option>
+                      <option value="rear_panniers">Rear rack panniers</option>
+                    </select>
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="cargo-weight">
+                      <span>Cargo weight (kg)</span>
+                    </label>
+                    <input
+                      id="cargo-weight"
+                      className="input mono"
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={bike.cargoWeightKg}
+                      onChange={(e) =>
+                        onUpdateBike({ cargoWeightKg: Math.max(0, Number(e.target.value)) })
+                      }
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
+
+          {/* Plain-English Joint Angles Card */}
           <div className="card joint-card">
             <div className="card-header">
               <div>
                 <h2 className="card-title">
                   <Activity size={18} /> Joint angles
                 </h2>
-                <p className="card-subtitle">Green marks your target range. Tolerance is ±2.5°.</p>
+                <p className="card-subtitle">
+                  Green band = your target window (±2.5° tolerance). Click any row to learn why it
+                  matters.
+                </p>
               </div>
             </div>
 
@@ -605,12 +820,27 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
                     : m.status === 'borderline'
                       ? 'badge-warn'
                       : 'badge-danger';
+                const friendly = FRIENDLY_METRIC_NAMES[m.id];
 
                 return (
                   <details key={m.id} className="metric-row">
                     <summary>
                       <div className="metric-row-top">
-                        <span className="metric-name">{m.label}</span>
+                        <div>
+                          <span className="metric-name">{friendly ? friendly.title : m.label}</span>
+                          {friendly && (
+                            <span
+                              style={{
+                                marginLeft: 6,
+                                fontSize: 11.5,
+                                color: 'var(--ink-muted)',
+                                fontWeight: 500,
+                              }}
+                            >
+                              {friendly.hint}
+                            </span>
+                          )}
+                        </div>
                         <div className="row-wrap">
                           <span className="metric-reading mono">
                             {Math.round(m.measured)}
@@ -618,9 +848,9 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
                           </span>
                           <span className={`badge ${badgeCls}`}>
                             {m.status === 'optimal'
-                              ? 'In Zone'
+                              ? 'In target'
                               : m.status === 'borderline'
-                                ? 'Deadband'
+                                ? 'Near target'
                                 : `${m.deltaDegOrMm > 0 ? '+' : ''}${Math.round(m.deltaDegOrMm)}°`}
                           </span>
                         </div>
@@ -651,7 +881,7 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
                       </div>
                     </summary>
                     <p className="card-subtitle">
-                      {m.explanation} · {m.evidenceTier}
+                      {m.explanation} · <em>{m.evidenceTier}</em>
                     </p>
                   </details>
                 );
@@ -659,7 +889,16 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
             </div>
           </div>
         </div>
-      </div>
+      ) : (
+        <WrenchGuideView
+          embedded
+          onReview={onOpenQuickSetup}
+          bike={bike}
+          report={report}
+          source={source}
+          onApplySimulatedPatch={previewPatchAndShow}
+        />
+      )}
     </div>
   );
 };

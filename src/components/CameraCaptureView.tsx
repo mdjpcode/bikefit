@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
+  ChevronDown,
   CloudUpload,
+  Cpu,
   Download,
   Film,
   Square,
   Upload,
   AlertTriangle,
   FlipHorizontal,
+  Ruler,
+  CheckCircle2,
 } from 'lucide-react';
 import { computeJointAngles } from '../engine/kinematics';
 import { analyzeCapture } from '../engine/signalProcessing';
@@ -23,6 +27,7 @@ import { ColabGpuPanel } from './ColabGpuPanel';
 
 interface CameraCaptureViewProps {
   bike: BikeConfig;
+  onOpenQuickSetup: () => void;
   onCaptureAnalyzed: (params: {
     frames: PoseFrame[];
     summary: DynamicKinematicsSummary;
@@ -32,8 +37,32 @@ interface CameraCaptureViewProps {
   }) => void;
 }
 
+const CHECKLIST_ITEMS = [
+  {
+    id: 'level',
+    title: 'Level your bike',
+    detail: 'Use a front wheel block so both wheel axles sit at the same height.',
+  },
+  {
+    id: 'square',
+    title: 'Square the camera (1× lens)',
+    detail: 'Place your phone at saddle height, 2.5–4 m directly to the side, and avoid ultra-wide lenses.',
+  },
+  {
+    id: 'lighting',
+    title: 'Good light & fitted kit',
+    detail: 'Even side lighting and snug shorts/jersey help track your hip, knee, and ankle cleanly.',
+  },
+  {
+    id: 'warmup',
+    title: 'Warm up for 5 minutes',
+    detail: 'Pedal at your normal cadence in the shoes and pedals you want to fit.',
+  },
+];
+
 export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
   bike,
+  onOpenQuickSetup,
   onCaptureAnalyzed,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -56,9 +85,12 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
   const [liveKneeDeg, setLiveKneeDeg] = useState<number | null>(null);
   const [liveTorsoDeg, setLiveTorsoDeg] = useState<number | null>(null);
   const [capturedFrameCount, setCapturedFrameCount] = useState(0);
+  const [checkedSteps, setCheckedSteps] = useState<Record<string, boolean>>({});
   const [showDriveModal, setShowDriveModal] = useState(false);
   const [driveStatus, setDriveStatus] = useState<string | null>(null);
   const [driveUploading, setDriveUploading] = useState(false);
+
+  const checkedCount = Object.values(checkedSteps).filter(Boolean).length;
 
   const stopEverything = () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -73,14 +105,20 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
     setIsRecording(false);
   };
 
-  useEffect(() => () => {
-    importRef.current++;
-    stopEverything();
-  }, []);
+  useEffect(
+    () => () => {
+      importRef.current++;
+      stopEverything();
+    },
+    []
+  );
 
-  useEffect(() => () => {
-    if (recordedUrl) URL.revokeObjectURL(recordedUrl);
-  }, [recordedUrl]);
+  useEffect(
+    () => () => {
+      if (recordedUrl) URL.revokeObjectURL(recordedUrl);
+    },
+    [recordedUrl]
+  );
 
   const startCamera = async () => {
     setPoseError(null);
@@ -120,8 +158,8 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
       stopEverything();
       setPoseError(
         err instanceof Error
-          ? `Camera access failed: ${err.message}. You can upload a pre-recorded video below or use the Interactive Demo Lab.`
-          : 'Camera unavailable on this device.'
+          ? `Camera access failed: ${err.message}. You can upload a pre-recorded side-view video instead.`
+          : 'Camera unavailable on this device. Try uploading a video file instead.'
       );
     }
   };
@@ -175,7 +213,6 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
                     });
                     setCapturedFrameCount(framesRef.current.length);
                   }
-                  // Draw skeleton overlay on video
                   const toPx = (pt: { x: number; y: number }) => ({
                     x: facing === 'right' ? pt.x : canvas.width - pt.x,
                     y: canvas.height - pt.y,
@@ -267,7 +304,9 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
       setRecordedUrl(URL.createObjectURL(blob));
 
       if (framesRef.current.length < 15) {
-        setPoseError('Too few tracked frames for a fit. You can still replay or download the clip.');
+        setPoseError(
+          'Too few tracked frames for a fit report. You can still replay or download the clip.'
+        );
         return;
       }
       try {
@@ -304,7 +343,6 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
     const url = URL.createObjectURL(file);
     setRecordedUrl(url);
 
-    // Sample frames from uploaded video using an offscreen video element
     try {
       setPoseStatus('loading');
       const landmarker = await getPoseLandmarker();
@@ -329,7 +367,6 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
           offVideo.onseeked = () => res();
         });
         if (request !== importRef.current) return;
-        // The cached VIDEO landmarker requires increasing timestamps across clips.
         const res = landmarker.detectForVideo(offVideo, performance.now());
         const firstPose = res.landmarks?.[0];
         if (firstPose) {
@@ -392,30 +429,19 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
     <div className="stack-md">
       <div className="page-header">
         <div>
-          <h1>Camera capture</h1>
+          <h1>Capture video</h1>
           <p>
-            Recording for <strong>{bike.name}</strong> with {bike.crankLengthMm} mm cranks.
-            Check your measurements in Rider &amp; Garage and Fit Lab before filming or importing a clip.
+            Film a 15-second side view or upload a clip. We’ll track your pedal stroke and take you
+            straight to your fit report.
           </p>
         </div>
         <div className="row-wrap">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setFacing((f) => (f === 'right' ? 'left' : 'right'))}
-          >
-            <FlipHorizontal size={15} /> Rider Facing: {facing === 'right' ? 'Right →' : '← Left'}
+          <span className="badge badge-neutral mono">
+            {bike.name} · {bike.crankLengthMm} mm cranks
+          </span>
+          <button type="button" className="btn btn-sm" onClick={onOpenQuickSetup}>
+            <Ruler size={14} /> Check specs
           </button>
-          <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
-            <Upload size={15} /> Analyze Video File
-            <input
-              type="file"
-              accept="video/*"
-              disabled={isRecording}
-              onChange={handleVideoFileUpload}
-              style={{ display: 'none' }}
-            />
-          </label>
         </div>
       </div>
 
@@ -427,15 +453,23 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
       )}
 
       <div className="grid-2">
-        {/* Live Camera Viewfinder */}
+        {/* Live Camera Viewfinder / Dual Entry */}
         <div className="stack-md">
           <div className="viewfinder-frame">
-            <div className={cameraActive ? undefined : "motion-stage camera-ready"} style={{ position: 'relative', aspectRatio: '16 / 9' }}>
+            <div
+              className={cameraActive ? undefined : 'motion-stage camera-ready'}
+              style={{ position: 'relative', aspectRatio: '16 / 9' }}
+            >
               <video
                 ref={videoRef}
                 playsInline
                 muted
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: cameraActive ? 'block' : 'none' }}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  display: cameraActive ? 'block' : 'none',
+                }}
               />
               <canvas
                 ref={overlayRef}
@@ -462,16 +496,37 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
                     textAlign: 'center',
                   }}
                 >
-                  <Camera size={38} />
-                  <div style={{ fontWeight: 700, fontSize: 16 }}>
-                    Set up your side view
+                  <Camera size={36} />
+                  <div style={{ fontWeight: 700, fontSize: 17, color: '#fff' }}>
+                    Record or upload a side view
                   </div>
-                  <div style={{ fontSize: 13, maxWidth: 420, color: '#94a3b8' }}>
-                    Place your camera at saddle height, 2.5–4 m from the bike. Keep the whole rider in view.
+                  <div style={{ fontSize: 13, maxWidth: 440, color: '#9eb3ce' }}>
+                    Set your phone level at saddle height, 2.5–4 m from the bike, with your whole
+                    body and both wheels in frame.
                   </div>
-                  <button type="button" className="btn btn-primary" onClick={startCamera}>
-                    <Camera size={15} /> Enable Rear Camera
-                  </button>
+                  <div className="row-wrap" style={{ justifyContent: 'center', marginTop: 4 }}>
+                    <button type="button" className="btn btn-primary" onClick={startCamera}>
+                      <Camera size={15} /> Enable camera
+                    </button>
+                    <label
+                      className="btn"
+                      style={{
+                        cursor: 'pointer',
+                        background: 'rgba(255,255,255,0.1)',
+                        borderColor: 'rgba(255,255,255,0.25)',
+                        color: '#fff',
+                      }}
+                    >
+                      <Upload size={15} /> Upload video file
+                      <input
+                        type="file"
+                        accept="video/*"
+                        disabled={isRecording}
+                        onChange={handleVideoFileUpload}
+                        style={{ display: 'none' }}
+                      />
+                    </label>
+                  </div>
                 </div>
               )}
 
@@ -487,7 +542,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
                   }}
                 >
                   <span className="badge badge-primary mono">
-                    Pose: {poseStatus === 'ready' ? 'Live WebGL' : poseStatus}
+                    Pose: {poseStatus === 'ready' ? 'Live tracking' : poseStatus}
                   </span>
                   {liveKneeDeg !== null && (
                     <span className="badge badge-optimal mono">Knee {liveKneeDeg}°</span>
@@ -497,7 +552,8 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
                   )}
                   {isRecording && (
                     <span className="badge badge-danger mono">
-                      REC {elapsedSec}s {recordMode === 'fit_15s' ? '/ 15s' : ''} ({capturedFrameCount} f)
+                      REC {elapsedSec}s {recordMode === 'fit_15s' ? '/ 15s' : ''} (
+                      {capturedFrameCount} f)
                     </span>
                   )}
                 </div>
@@ -508,47 +564,54 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
               <div className="row-wrap">
                 <button
                   type="button"
+                  className="hud-btn"
+                  onClick={() => setFacing((f) => (f === 'right' ? 'left' : 'right'))}
+                >
+                  <FlipHorizontal size={14} /> Facing: {facing === 'right' ? 'Right →' : '← Left'}
+                </button>
+                <button
+                  type="button"
                   className={`hud-btn ${recordMode === 'fit_15s' ? 'active' : ''}`}
                   onClick={() => setRecordMode('fit_15s')}
                 >
-                  15s Fit Clip (Auto-Stop)
+                  15s auto-stop
                 </button>
                 <button
                   type="button"
                   className={`hud-btn ${recordMode === 'short_ride' ? 'active' : ''}`}
                   onClick={() => setRecordMode('short_ride')}
                 >
-                  Short Ride Video (Replay)
+                  Manual stop
                 </button>
               </div>
               <div className="row-wrap">
                 {cameraActive && !isRecording && (
                   <button type="button" className="btn btn-danger btn-sm" onClick={startRecording}>
-                    <Film size={14} /> Start Recording
+                    <Film size={14} /> Start recording
                   </button>
                 )}
                 {isRecording && (
                   <button type="button" className="btn btn-dark btn-sm" onClick={stopRecording}>
-                    <Square size={14} /> Stop &amp; Analyze
+                    <Square size={14} /> Stop &amp; analyze
                   </button>
                 )}
                 {cameraActive && (
                   <button type="button" className="hud-btn" onClick={stopEverything}>
-                    Close Camera
+                    Close camera
                   </button>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Recorded Video Playback & Local / Drive Export */}
           {recordedUrl && recordedBlob && (
             <div className="card">
               <div className="card-header">
                 <div>
-                  <h2 className="card-title">Recorded Clip Replay &amp; Export</h2>
+                  <h2 className="card-title">Recorded clip replay &amp; backup</h2>
                   <p className="card-subtitle">
-                    Size: {(recordedBlob.size / (1024 * 1024)).toFixed(1)} MB · Stored locally in device cache
+                    Size: {(recordedBlob.size / (1024 * 1024)).toFixed(1)} MB · Saved locally in
+                    your browser
                   </p>
                 </div>
                 <div className="row-wrap">
@@ -562,7 +625,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
                       )
                     }
                   >
-                    <Download size={14} /> Save to S21
+                    <Download size={14} /> Download clip
                   </button>
                   <button
                     type="button"
@@ -570,7 +633,8 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
                     disabled={driveUploading}
                     onClick={() => setShowDriveModal(true)}
                   >
-                    <CloudUpload size={14} /> {driveUploading ? 'Uploading…' : 'Save to Google Drive'}
+                    <CloudUpload size={14} />{' '}
+                    {driveUploading ? 'Uploading…' : 'Save to Google Drive'}
                   </button>
                 </div>
               </div>
@@ -589,42 +653,33 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
           )}
         </div>
 
-        {/* Acquisition Optical Rules Checklist */}
+        {/* Clean Setup Checklist */}
         <div className="card">
           <div className="card-header">
             <div>
-              <h2 className="card-title">Camera setup checklist</h2>
-              <p className="card-subtitle">
-                Check each step before recording for more reliable angles.
-              </p>
+              <h2 className="card-title">Pre-flight checklist</h2>
+              <p className="card-subtitle">Quick checks for accurate angles (±2°).</p>
             </div>
+            <span
+              className={`badge ${
+                checkedCount === CHECKLIST_ITEMS.length ? 'badge-optimal' : 'badge-neutral'
+              } mono`}
+            >
+              {checkedCount === CHECKLIST_ITEMS.length && <CheckCircle2 size={12} />}
+              {checkedCount}/{CHECKLIST_ITEMS.length}
+            </span>
           </div>
 
           <div className="stack-sm">
-            {[
-              {
-                title: 'Level your bike',
-                detail: 'Use a riser block if needed to align the front and rear axles.',
-              },
-              {
-                title: 'Square the camera',
-                detail: 'Use the main 1× lens. Aim directly at the side of the bike and keep your phone level.',
-              },
-              {
-                title: 'Check crank length',
-                detail: `The app uses your ${bike.crankLengthMm} mm crank to estimate distances. Correct this in Fit Lab if needed.`,
-              },
-              {
-                title: 'Check lighting and frame rate',
-                detail: 'Use even lighting and fitted clothing. Aim for 60 fps or higher to capture fast movements.',
-              },
-              {
-                title: 'Warm up for 5–10 minutes',
-                detail: 'Ride at your usual effort with the shoes and pedals you want to assess.',
-              },
-            ].map((item) => (
-              <label className="setup-step" key={item.title}>
-                <input type="checkbox" />
+            {CHECKLIST_ITEMS.map((item) => (
+              <label className="setup-step" key={item.id}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(checkedSteps[item.id])}
+                  onChange={(e) =>
+                    setCheckedSteps((prev) => ({ ...prev, [item.id]: e.target.checked }))
+                  }
+                />
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 13 }}>{item.title}</div>
                   <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 2 }}>
@@ -637,17 +692,31 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
         </div>
       </div>
 
-      {/* Free Google Colab ViTPose T4 GPU Pipeline Integration */}
-      <ColabGpuPanel
-        bike={bike}
-        recordedBlob={recordedBlob}
-        onColabPoseLoaded={onCaptureAnalyzed}
-      />
+      {/* Collapsible Advanced GPU Pipeline so beginners aren't overwhelmed */}
+      <details className="card reference-drawer">
+        <summary>
+          <span className="card-title" style={{ fontSize: 16 }}>
+            <Cpu size={16} /> Advanced: Higher-accuracy cloud GPU tracking (Google Colab + ViTPose)
+          </span>
+          <ChevronDown size={16} />
+        </summary>
+        <div style={{ marginTop: 14 }}>
+          <ColabGpuPanel
+            bike={bike}
+            recordedBlob={recordedBlob}
+            onColabPoseLoaded={onCaptureAnalyzed}
+          />
+        </div>
+      </details>
 
-      {/* Explicit Confirmation Modal before Google Drive upload */}
       {showDriveModal && recordedBlob && (
         <div className="modal-backdrop">
-          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="drive-modal-title">
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="drive-modal-title"
+          >
             <h3 id="drive-modal-title" style={{ margin: '0 0 8px' }}>
               Upload Video Clip to Google Drive?
             </h3>
@@ -660,7 +729,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
               <div className="alert alert-warn" style={{ marginBottom: 14, fontSize: 12.5 }}>
                 <div>
                   Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> to enable direct Drive
-                  uploads, or click <strong>Save to S21</strong> to download the clip directly onto your phone.
+                  uploads, or click <strong>Download clip</strong> to save the file locally.
                 </div>
               </div>
             )}

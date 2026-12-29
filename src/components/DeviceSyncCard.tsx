@@ -52,7 +52,7 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
     const bundle = createSyncBundle({ rider, bikes, fitSessions, enduranceSessions });
     downloadSyncBundle(bundle);
     setStatusMsg(
-      `Exported sync bundle (${bundle.fitSessions.length} fit sessions, ${bundle.enduranceSessions.length} endurance rides + 30-min checkpoints). Open it on your desktop browser via "Import .velofit.json".`
+      `Exported backup (${bundle.fitSessions.length} fit sessions, ${bundle.enduranceSessions.length} long rides). Import this .velofit.json file on another device.`
     );
   };
 
@@ -64,7 +64,7 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
       const bundle = await parseSyncBundleText(text);
       await onImportSyncBundle(bundle);
       setStatusMsg(
-        `Imported from ${bundle.sourceDevice}: ${bundle.fitSessions.length} fit sessions and ${bundle.enduranceSessions.length} endurance rides loaded into this browser.`
+        `Imported from ${bundle.sourceDevice}: ${bundle.fitSessions.length} fit sessions and ${bundle.enduranceSessions.length} long rides loaded.`
       );
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Could not parse sync bundle file.');
@@ -85,7 +85,8 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
         blob,
         filename,
         mimeType: 'application/json',
-        description: 'VeloFit Studio S21 <-> Desktop Sync Bundle (fit reports, bikes & 30-min endurance checkpoints)',
+        description:
+          'VeloFit Studio Phone <-> Desktop Sync Bundle (fit reports, bikes & endurance checkpoints)',
       });
       setStatusMsg(`Synced to Google Drive: ${filename} (${res.webViewLink})`);
     } catch (err) {
@@ -102,7 +103,7 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
       const files = await listDriveSyncFiles();
       setDriveFiles(files);
       if (files.length === 0) {
-        setStatusMsg('No VeloFit sync bundles found in Google Drive yet. Export from your S21 first.');
+        setStatusMsg('No VeloFit sync files found in Google Drive yet. Save a backup first.');
       }
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Could not list Google Drive sync files.');
@@ -118,7 +119,7 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
       const bundle = await parseSyncBundleText(text);
       await onImportSyncBundle(bundle);
       setStatusMsg(
-        `Loaded "${item.name}" from Google Drive (${bundle.fitSessions.length} fit sessions, ${bundle.enduranceSessions.length} endurance rides).`
+        `Loaded "${item.name}" from Google Drive (${bundle.fitSessions.length} fit sessions, ${bundle.enduranceSessions.length} long rides).`
       );
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Could not load file from Google Drive.');
@@ -132,22 +133,22 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
       <div className="card-header" style={{ flexWrap: 'wrap' }}>
         <div>
           <h2 className="card-title">
-            <Smartphone size={16} /> <Laptop size={16} /> Samsung S21 ↔ Desktop Browser Sync
+            <Smartphone size={16} /> <Laptop size={16} /> Phone ↔ Desktop Sync &amp; Backup
           </h2>
           <p className="card-subtitle">
-            Film and run 6-hour telemetry on your Samsung S21, then view all fit reports, hourly drift
-            charts, and 30-minute checkpoints on your big desktop monitor.
+            Record clips on your phone in the garage, then transfer your bikes, fit reports, and
+            ride telemetry to review on a larger screen.
           </p>
         </div>
       </div>
 
       <div className="row-wrap" style={{ gap: 10 }}>
         <button type="button" className="btn btn-dark btn-sm" onClick={handleExportLocal}>
-          <Download size={14} /> Export S21 Sync Bundle (.velofit.json)
+          <Download size={14} /> Export backup (.velofit.json)
         </button>
 
         <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
-          <Upload size={14} /> Import .velofit.json on Desktop
+          <Upload size={14} /> Import backup file
           <input
             type="file"
             accept=".json,.velofit.json,application/json"
@@ -162,7 +163,7 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
           disabled={loadingDrive}
           onClick={() => setShowUploadConfirm(true)}
         >
-          <CloudUpload size={14} /> Save Bundle to Google Drive
+          <CloudUpload size={14} /> Save to Google Drive
         </button>
 
         <button
@@ -209,7 +210,7 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
                       disabled={loadingDrive}
                       onClick={() => void handleLoadDriveFile(f)}
                     >
-                      Load on Desktop
+                      Import
                     </button>
                   </td>
                 </tr>
@@ -221,20 +222,25 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
 
       {showUploadConfirm && (
         <div className="modal-backdrop">
-          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="sync-drive-title">
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sync-drive-title"
+          >
             <h3 id="sync-drive-title" style={{ margin: '0 0 8px' }}>
-              Upload Sync Bundle to Google Drive?
+              Upload Sync Backup to Google Drive?
             </h3>
             <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
-              <strong>Action:</strong> Upload 1 compact sync bundle containing your rider screening,
-              bike garage ({bikes.length} bikes), {fitSessions.length} fit sessions, and endurance
-              30-minute checkpoints so you can open them on your desktop browser.
+              <strong>Action:</strong> Upload 1 compact backup containing your rider profile, garage
+              ({bikes.length} bikes), {fitSessions.length} fit sessions, and endurance checkpoints.
             </p>
             {!isDriveExportConfigured() && (
               <div className="alert alert-warn" style={{ marginBottom: 14, fontSize: 12.5 }}>
                 <div>
-                  Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> for direct Google Drive
-                  sync, or use <strong>Export S21 Sync Bundle (.velofit.json)</strong> to transfer right away.
+                  Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> for direct Google
+                  Drive sync, or use <strong>Export backup (.velofit.json)</strong> to transfer
+                  directly.
                 </div>
               </div>
             )}
@@ -242,7 +248,11 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
               <button type="button" className="btn" onClick={() => setShowUploadConfirm(false)}>
                 Cancel
               </button>
-              <button type="button" className="btn btn-primary" onClick={() => void handleConfirmDriveUpload()}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void handleConfirmDriveUpload()}
+              >
                 Confirm Upload
               </button>
             </div>

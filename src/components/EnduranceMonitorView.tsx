@@ -6,6 +6,7 @@ import {
   CloudUpload,
   Columns2,
   Download,
+  Layers,
   Moon,
   Play,
   Square,
@@ -15,7 +16,11 @@ import {
 } from 'lucide-react';
 import { computeJointAngles } from '../engine/kinematics';
 import { chartSamples, summarizeEnduranceSamples } from '../engine/endurance';
-import { buildDemoIronmanEnduranceSession, DEMO_RIDE_BIKE, simulateEnduranceSample } from '../demo/endurance';
+import {
+  buildDemoIronmanEnduranceSession,
+  DEMO_RIDE_BIKE,
+  simulateEnduranceSample,
+} from '../demo/endurance';
 import type {
   BikeConfig,
   EnduranceCheckpointSnapshot,
@@ -24,7 +29,12 @@ import type {
 } from '../engine/types';
 import { getPoseLandmarker, mapMediaPipeToSagittalLandmarks } from '../services/poseEstimator';
 import { acquireWakeLock, releaseWakeLock } from '../services/wakeLock';
-import { downloadBlobLocally, loadMonitorDraft, writeMonitorDraft, type MonitorDraft } from '../services/storage';
+import {
+  downloadBlobLocally,
+  loadMonitorDraft,
+  writeMonitorDraft,
+  type MonitorDraft,
+} from '../services/storage';
 import { isDriveExportConfigured, uploadFileToGoogleDrive } from '../services/googleDrive';
 import { CheckpointVisual } from './CheckpointVisual';
 
@@ -55,7 +65,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
   const [selectedSessionId, setSelectedSessionId] = useState(sessions[0]?.id);
   const [demoRide, setDemoRide] = useState<EnduranceSessionSummary | null>(null);
   const [startedAtIso, setStartedAtIso] = useState('');
-  const [targetMinutes, setTargetMinutes] = useState<number>(360); // 6 hours Ironman default
+  const [targetMinutes, setTargetMinutes] = useState<number>(360);
   const [batterySaverHud, setBatterySaverHud] = useState(false);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [mode, setMode] = useState<'idle' | 'sim_live' | 'camera_live'>('idle');
@@ -77,7 +87,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
   const [busy, setBusy] = useState(true);
   const pending = useRef<MonitorDraft | undefined>(undefined);
   const runRef = useRef(0);
-  // Refresh aggregate statistics every ten readings while keeping live data current.
+
   const batch = mode === 'camera_live' ? Math.ceil(liveSamples.length / 10) : liveSamples.length;
   const aggregate = useMemo((): EnduranceSessionSummary | undefined => {
     if (mode === 'idle') {
@@ -87,7 +97,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
     const isDemo = mode === 'sim_live';
     return summarizeEnduranceSamples({
       id: isDemo ? 'demo_simulator' : 'live_in_progress',
-      title: isDemo ? `Demo · ${targetMinutes} min aero test` : `${bike.name} Endurance Telemetry`,
+      title: isDemo ? `Demo · ${targetMinutes} min aero test` : `${bike.name} Long Ride`,
       ...(isDemo ? DEMO_RIDE_BIKE : { bikeId: bike.id, discipline: bike.discipline }),
       startedAtIso,
       targetDurationMinutes: targetMinutes,
@@ -96,15 +106,30 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
       notes: isDemo ? 'Simulated ride' : 'Telemetry with 30-minute checkpoints.',
       isDemo,
     });
-  }, [mode, demoRide, batch, liveCheckpoints, sessions, selectedSessionId, targetMinutes, bike, startedAtIso]);
-  const activeSession = mode === 'camera_live' && aggregate ? {
-    ...aggregate, samples: liveSamples, actualDurationSec: liveSamples[liveSamples.length - 1].elapsedSec,
-  } : aggregate;
+  }, [
+    mode,
+    demoRide,
+    batch,
+    liveCheckpoints,
+    sessions,
+    selectedSessionId,
+    targetMinutes,
+    bike,
+    startedAtIso,
+  ]);
+
+  const activeSession =
+    mode === 'camera_live' && aggregate
+      ? {
+          ...aggregate,
+          samples: liveSamples,
+          actualDurationSec: liveSamples[liveSamples.length - 1].elapsedSec,
+        }
+      : aggregate;
 
   const latestSample = activeSession?.samples[activeSession.samples.length - 1];
   const checkpoints = activeSession?.checkpoints || [];
-  const baselineCp =
-    checkpoints.find((c) => c.id === baselineCpId) || checkpoints[0] || null;
+  const baselineCp = checkpoints.find((c) => c.id === baselineCpId) || checkpoints[0] || null;
   const compareCp =
     checkpoints.find((c) => c.id === compareCpId) ||
     checkpoints.find((c) => c.trigger === 'drift_alert') ||
@@ -121,18 +146,27 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
     void releaseWakeLock();
   };
 
-  const storageFailure = () => setLiveStatusMsg('Could not save ride data. Check available browser storage.');
+  const storageFailure = () =>
+    setLiveStatusMsg('Could not save ride data. Check available browser storage.');
   const flush = () => {
     if (pending.current) void writeMonitorDraft(pending.current).catch(storageFailure);
   };
+
   useEffect(() => {
     let mounted = true;
-    loadMonitorDraft().then(saved => {
-      if (!mounted) return;
-      setDraft(saved);
-      if (saved) setFacing(saved.facing);
-    }).catch(storageFailure).finally(() => { if (mounted) setBusy(false); });
-    const hide = () => { if (document.hidden) flush(); };
+    loadMonitorDraft()
+      .then((saved) => {
+        if (!mounted) return;
+        setDraft(saved);
+        if (saved) setFacing(saved.facing);
+      })
+      .catch(storageFailure)
+      .finally(() => {
+        if (mounted) setBusy(false);
+      });
+    const hide = () => {
+      if (document.hidden) flush();
+    };
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', hide);
     return () => {
@@ -262,7 +296,6 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
     };
   };
 
-  // Real Samsung S21 1 Hz Telemetry-Only Live Monitor (no MediaRecorder — 30-min JPEG checkpoints only!)
   const startRealCameraTelemetry = async () => {
     const previous = draft?.session;
     const run = beginMonitor('camera_live');
@@ -278,7 +311,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: 'environment' },
-          width: { ideal: 640 }, // low-power resolution for 6-hour battery endurance
+          width: { ideal: 640 },
           height: { ideal: 360 },
           frameRate: { ideal: 15 },
         },
@@ -300,7 +333,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
       if (run !== runRef.current) return;
       setWakeLockActive(locked);
       setLiveStatusMsg(
-        'Live 1 Hz Telemetry-Only monitoring active — auto-capturing 1 compressed JPEG checkpoint every 30 minutes (0 MB video).'
+        'Live monitoring active — checking posture once per second and saving a lightweight photo every 30 minutes (no video recorded).'
       );
 
       const startMs = Date.now();
@@ -328,7 +361,8 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
               ? 'aero_drifting'
               : 'aero_optimal';
 
-        const elapsedSec = (previous?.actualDurationSec ?? 0) + Math.floor((Date.now() - startMs) / 1000);
+        const elapsedSec =
+          (previous?.actualDurationSec ?? 0) + Math.floor((Date.now() - startMs) / 1000);
         const sample: EnduranceTelemetrySample = {
           elapsedSec,
           torsoAngleDeg: Number(ang.torsoAngleDeg.toFixed(1)),
@@ -342,7 +376,6 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
         };
         setLiveSamples((prev) => [...prev, sample]);
 
-        // Auto-capture a lightweight still checkpoint every 30 minutes (1800 seconds)
         if (elapsedSec - lastCheckpointSecRef.current >= 1800) {
           lastCheckpointSecRef.current = elapsedSec;
           const snap = captureCameraCheckpointJpeg(video, sample, 'scheduled_30m');
@@ -356,14 +389,15 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
       setMode('idle');
       setLiveStatusMsg(
         err instanceof Error
-          ? `Camera unavailable (${err.message}). Use the 6-Hour Ironman Demo Simulator below to test endurance analytics & 30-minute checkpoints.`
+          ? `Camera unavailable (${err.message}). Try the 6-hour demo ride to explore posture drift analytics.`
           : 'Camera unavailable.'
       );
     }
   };
 
   const buildCsvBlob = (session: EnduranceSessionSummary) => {
-    const header = 'elapsed_sec,torso_deg,hip_closed_deg,elbow_deg,forearm_pitch_deg,posture_state';
+    const header =
+      'elapsed_sec,torso_deg,hip_closed_deg,elbow_deg,forearm_pitch_deg,posture_state';
     const rows = session.samples.map(
       (s) =>
         `${s.elapsedSec},${s.torsoAngleDeg},${s.hipClosedDeg},${s.elbowAngleDeg},${s.forearmPitchDeg},${s.postureState}`
@@ -383,7 +417,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
         blob,
         filename: `velofit-endurance-${activeSession.id}.json`,
         mimeType: 'application/json',
-        description: `6-hour endurance aero telemetry report (${activeSession.inPositionPercent}% in aero)`,
+        description: `Endurance aero telemetry report (${activeSession.inPositionPercent}% in aero)`,
       });
       setDriveFeedback(`Telemetry saved to Google Drive: ${res.webViewLink}`);
     } catch (err) {
@@ -392,76 +426,109 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
   };
 
   const chart = useMemo(() => chartSamples(activeSession?.samples ?? []), [activeSession?.samples]);
-  // Approximate storage size of telemetry vs raw 1080p video
   const telemetryKb = Math.max(
     1,
-    Math.round(((JSON.stringify(latestSample ?? {}).length + 1) * (activeSession?.samples.length ?? 0) / 1024) * 10) / 10
+    Math.round(
+      (((JSON.stringify(latestSample ?? {}).length + 1) * (activeSession?.samples.length ?? 0)) /
+        1024) *
+        10
+    ) / 10
   );
+
+  const toggleSampleDemo = () => {
+    setDemoRide(demoRide ? null : buildDemoIronmanEnduranceSession());
+    setBaselineCpId(null);
+    setCompareCpId(null);
+    setDriveFeedback(null);
+    setLiveStatusMsg(null);
+  };
 
   const controls = (
     <>
       <div className="page-header">
         <div>
-          <h1>Endurance monitor</h1>
+          <h1>Long Ride Monitor</h1>
           <p>
-            Monitor aero position once a second for up to six hours. Save readings and checkpoint photos without recording video.
+            Track how well you hold your aero position over 1–6 hours on the trainer using
+            lightweight posture readings and 30-minute snapshots (zero video storage).
           </p>
         </div>
         <div className="row-wrap">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setBatterySaverHud((v) => !v)}
-          >
-            {batterySaverHud ? <Sun size={15} /> : <Moon size={15} />}
-            {batterySaverHud ? 'Standard View' : 'OLED Battery-Saver HUD'}
-          </button>
           {mode === 'idle' ? (
             <>
-              <button type="button" className="btn" onClick={startAcceleratedSimulator}>
-                <Play size={15} /> Run Demo Simulator
+              <button type="button" className="btn" onClick={toggleSampleDemo}>
+                <Layers size={15} /> {demoRide ? 'Exit demo' : 'View 6h demo'}
               </button>
-              <select className="select" style={{ width: 'auto' }} aria-label="Rider direction" value={facing}
-                onChange={e => setFacing(e.target.value as typeof facing)}>
-                <option value="right">Rider faces right</option>
-                <option value="left">Rider faces left</option>
-              </select>
-              {draft && <>
-                <span>Paused · {draft.session.title} · {formatDuration(draft.session.actualDurationSec)}</span>
-                {(draft.session.bikeId !== bike.id || draft.session.discipline !== bike.discipline) &&
-                  <span>Select the original bike and discipline to resume.</span>}
-                <button className="btn" disabled={busy || draft.session.samples.length < 2}
-                  onClick={() => void finish(draft)}>Save paused ride</button>
-                <button className="btn" disabled={busy} onClick={async () => {
-                  if (!window.confirm('Discard the paused ride and all its checkpoints?')) return;
-                  setBusy(true);
-                  try { await writeMonitorDraft(); setDraft(undefined); }
-                  catch { storageFailure(); }
-                  finally { setBusy(false); }
-                }}>Discard draft</button>
-              </>}
-              <button type="button" className="btn btn-primary" onClick={startRealCameraTelemetry}
-                disabled={busy || (!!draft && (draft.session.bikeId !== bike.id || draft.session.discipline !== bike.discipline))}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={startRealCameraTelemetry}
+                disabled={
+                  busy ||
+                  (!!draft &&
+                    (draft.session.bikeId !== bike.id || draft.session.discipline !== bike.discipline))
+                }
+              >
                 <Timer size={15} /> {draft ? 'Resume ride' : 'Start live monitor'}
               </button>
             </>
           ) : (
             <button type="button" className="btn btn-danger" onClick={stopLiveMonitor}>
-              <Square size={15} /> {mode === 'sim_live' ? 'Stop Demo' : 'Stop & Save Session'}
+              <Square size={15} /> {mode === 'sim_live' ? 'Stop demo' : 'Stop & save ride'}
             </button>
           )}
         </div>
       </div>
 
-      {/* Hidden low-power video element for live camera 1 Hz telemetry */}
+      {/* Paused draft recovery bar */}
+      {mode === 'idle' && draft && (
+        <div className="alert alert-warn review-alert">
+          <div>
+            <strong>Paused ride:</strong> {draft.session.title} ·{' '}
+            {formatDuration(draft.session.actualDurationSec)}
+            {(draft.session.bikeId !== bike.id || draft.session.discipline !== bike.discipline) &&
+              ' — Switch back to the original bike in Fit Studio or Garage to resume.'}
+          </div>
+          <div className="row-wrap">
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy || draft.session.samples.length < 2}
+              onClick={() => void finish(draft)}
+            >
+              Save readings
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy}
+              onClick={async () => {
+                if (!window.confirm('Discard the paused ride and all its checkpoints?')) return;
+                setBusy(true);
+                try {
+                  await writeMonitorDraft();
+                  setDraft(undefined);
+                } catch {
+                  storageFailure();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+
       <video ref={videoRef} playsInline muted style={{ display: 'none' }} />
 
-      {/* Session & Race Target Controls */}
+      {/* Compact Session Controls */}
       <div className="card">
         <div className="grid-3">
           <div className="field-group">
             <label className="field-label" htmlFor="endurance-race-preset">
-              <span>Target Race Duration</span>
+              <span>Ride duration goal</span>
             </label>
             <select
               id="endurance-race-preset"
@@ -470,15 +537,15 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
               onChange={(e) => setTargetMinutes(Number(e.target.value))}
               disabled={mode !== 'idle'}
             >
-              <option value={60}>TTT / 40 km Race Simulation (1h 00m)</option>
-              <option value={180}>Half Ironman 70.3 Bike Split (3h 00m)</option>
-              <option value={360}>Full Ironman 140.6 Bike Split (6h 00m)</option>
+              <option value={60}>40 km Time Trial (1h)</option>
+              <option value={180}>Half Ironman 70.3 (3h)</option>
+              <option value={360}>Full Ironman 140.6 (6h)</option>
             </select>
           </div>
 
           <div className="field-group">
             <label className="field-label" htmlFor="endurance-session-picker">
-              <span>My saved rides</span>
+              <span>Saved rides</span>
             </label>
             <select
               id="endurance-session-picker"
@@ -500,30 +567,60 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
                 </option>
               ))}
             </select>
-            {mode === 'idle' && (
-              <button type="button" className="btn btn-sm" onClick={() => {
-                setDemoRide(demoRide ? null : buildDemoIronmanEnduranceSession());
-                setBaselineCpId(null);
-                setCompareCpId(null);
-                setDriveFeedback(null);
-                setLiveStatusMsg(null);
-              }}>
-                {demoRide ? 'Return to My Rides' : 'View Demo Ride'}
-              </button>
-            )}
           </div>
 
-          <div className="kpi-box" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-            <div className="kpi-label">Storage Footprint (Telemetry-Only)</div>
-            <div className="mono" style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>
-              {activeSession ? `${telemetryKb} KB of telemetry` : '—'}
-            </div>
-            <div className="kpi-meta" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <BatteryCharging size={13} />
-              {wakeLockActive ? 'Screen Wake Lock Active' : 'Wake Lock activates on start'}
-            </div>
+          <div className="field-group">
+            <label className="field-label" htmlFor="endurance-facing">
+              <span>Camera orientation</span>
+            </label>
+            <select
+              id="endurance-facing"
+              className="select"
+              value={facing}
+              onChange={(e) => setFacing(e.target.value as typeof facing)}
+              disabled={mode !== 'idle'}
+            >
+              <option value="right">Rider faces right →</option>
+              <option value="left">← Rider faces left</option>
+            </select>
           </div>
         </div>
+
+        <div
+          className="row-wrap"
+          style={{
+            justifyContent: 'space-between',
+            marginTop: 12,
+            paddingTop: 12,
+            borderTop: '1px solid var(--border-subtle)',
+          }}
+        >
+          <div className="row-wrap" style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+            <BatteryCharging size={14} />
+            <span>
+              {wakeLockActive
+                ? 'Screen Wake Lock active'
+                : 'Screen stays awake automatically while monitoring'}
+            </span>
+            {activeSession && <span className="mono">· {telemetryKb} KB footprint</span>}
+          </div>
+          <div className="row-wrap">
+            {mode === 'idle' && (
+              <button type="button" className="btn btn-sm" onClick={startAcceleratedSimulator}>
+                <Play size={13} /> Run fast-forward demo
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setBatterySaverHud((v) => !v)}
+            >
+              {batterySaverHud ? <Sun size={14} /> : <Moon size={14} />}
+              {batterySaverHud ? 'Standard view' : 'OLED dark HUD'}
+            </button>
+          </div>
+        </div>
+
         {liveStatusMsg && (
           <div className="alert alert-info" style={{ marginTop: 12 }}>
             <Activity size={16} style={{ flexShrink: 0 }} />
@@ -539,11 +636,26 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
       <div className="stack-md">
         {controls}
         <div className="card ride-empty" role="status">
-          <Activity size={32}/>
-          <h2>{draft ? 'Ride paused' : mode === 'idle' ? 'Ready for your ride' : 'Finding your position'}</h2>
-          {mode === 'idle'
-            ? draft ? 'Resume your camera ride or save the readings collected so far.' : `Start a live monitor with ${bike.name} or explore a demo ride.`
-            : 'Waiting for the first tracked sample…'}
+          <Activity size={32} />
+          <h2>
+            {draft
+              ? 'Ride paused'
+              : mode === 'idle'
+                ? `Ready to monitor ${bike.name}`
+                : 'Looking for rider…'}
+          </h2>
+          <p style={{ maxWidth: 460, margin: '0 auto 16px' }}>
+            {mode === 'idle'
+              ? draft
+                ? 'Resume your live ride or save the readings collected so far.'
+                : 'Best for indoor trainer sessions on a TT or triathlon bike. Start live monitoring or open the 6-hour demo to see how fatigue drift is tracked.'
+              : 'Waiting for the first tracked posture sample…'}
+          </p>
+          {mode === 'idle' && !draft && (
+            <button type="button" className="btn" onClick={toggleSampleDemo}>
+              <Layers size={15} /> Explore 6-hour demo ride
+            </button>
+          )}
         </div>
       </div>
     );
@@ -554,13 +666,23 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
       {controls}
       {activeSession.isDemo && (
         <div className="alert alert-info" role="status">
-          {activeSession.title} · Temporary simulation. This ride stays out of history and sync.
+          <div>
+            <strong>Demo ride:</strong> {activeSession.title}. Temporary example — stays separate
+            from your saved rides.
+          </div>
         </div>
       )}
-      {/* OLED Battery-Saver HUD or Standard KPI Strip */}
+
       {batterySaverHud ? (
         <div className="oled-hud">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 18,
+            }}
+          >
             <span className="mono" style={{ color: '#94a3b8', fontSize: 13 }}>
               OLED BATTERY-SAVER HUD · ZERO VIDEO RECORDING
             </span>
@@ -583,25 +705,33 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
           </div>
           <div className="grid-4">
             <div>
-              <div className="kpi-label" style={{ color: '#8895a7' }}>Elapsed</div>
+              <div className="kpi-label" style={{ color: '#8895a7' }}>
+                Elapsed
+              </div>
               <div className="kpi-value mono" style={{ fontSize: 28 }}>
                 {formatDuration(activeSession.actualDurationSec)}
               </div>
             </div>
             <div>
-              <div className="kpi-label" style={{ color: '#8895a7' }}>Time in Aero</div>
+              <div className="kpi-label" style={{ color: '#8895a7' }}>
+                Time in Aero
+              </div>
               <div className="kpi-value mono" style={{ fontSize: 28, color: '#34d399' }}>
                 {activeSession.inPositionPercent}%
               </div>
             </div>
             <div>
-              <div className="kpi-label" style={{ color: '#8895a7' }}>Live Torso</div>
+              <div className="kpi-label" style={{ color: '#8895a7' }}>
+                Live Torso
+              </div>
               <div className="kpi-value mono" style={{ fontSize: 28 }}>
                 {latestSample ? `${latestSample.torsoAngleDeg}°` : '—'}
               </div>
             </div>
             <div>
-              <div className="kpi-label" style={{ color: '#8895a7' }}>Base-Bar Sit-Ups</div>
+              <div className="kpi-label" style={{ color: '#8895a7' }}>
+                Sit-Ups
+              </div>
               <div className="kpi-value mono" style={{ fontSize: 28, color: '#fbbf24' }}>
                 {activeSession.sitUpCount}
               </div>
@@ -620,7 +750,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
             </div>
           </div>
           <div className="card">
-            <div className="kpi-label">Posture Drift (Estimated Head / Torso)</div>
+            <div className="kpi-label">Posture Drift</div>
             <div className="kpi-value mono" style={{ color: 'var(--status-warn)' }}>
               {activeSession.driftingPercent}%
             </div>
@@ -631,10 +761,10 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
             <div className="kpi-value mono" style={{ color: 'var(--status-danger)' }}>
               {activeSession.sitUpCount} bouts ({activeSession.sitUpPercent}%)
             </div>
-            <div className="kpi-meta">Raises CdA ~0.23 → 0.33 m²</div>
+            <div className="kpi-meta">Adds significant wind drag</div>
           </div>
           <div className="card">
-            <div className="kpi-label">Avg Aero Cost of Drift</div>
+            <div className="kpi-label">Avg Aero Cost</div>
             <div className="kpi-value mono">
               <Zap size={18} style={{ verticalAlign: 'middle', marginRight: 4 }} />+
               {activeSession.estimatedAeroPenaltyWattsAvg} W
@@ -644,13 +774,13 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
         </div>
       )}
 
-      {/* 6-Hour Posture Timeline & Torso Drift Chart (Crisp SVG) */}
+      {/* Posture Timeline & Torso Drift Chart */}
       <div className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Multi-Hour Aero Hold &amp; Torso Drift Timeline</h2>
+            <h2 className="card-title">Aero Hold &amp; Torso Drift Timeline</h2>
             <p className="card-subtitle">
-              Green = held target aero · Amber = gradual cervical/torso drift · Red = base-bar sit-up (+0.10 m² CdA)
+              Green = target aero · Amber = gradual drift · Red = sitting up on base-bar
             </p>
           </div>
           <div className="row-wrap">
@@ -672,12 +802,11 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
               disabled={activeSession.isDemo}
               onClick={() => setShowDriveModal(true)}
             >
-              <CloudUpload size={14} /> Save to Google Drive
+              <CloudUpload size={14} /> Save to Drive
             </button>
           </div>
         </div>
 
-        {/* Color-coded timeline strip */}
         <div
           style={{
             display: 'flex',
@@ -708,34 +837,44 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
           })}
         </div>
 
-        {/* SVG Torso Pitch Curve */}
         <svg
           viewBox="0 0 800 175"
-          style={{ width: '100%', height: 'auto', display: 'block', background: '#fafaf7', borderRadius: 8, border: '1px solid var(--border-subtle)' }}
+          style={{
+            width: '100%',
+            height: 'auto',
+            display: 'block',
+            background: '#fafaf7',
+            borderRadius: 8,
+            border: '1px solid var(--border-subtle)',
+          }}
           role="img"
           aria-label="Torso angle drift over ride duration"
         >
-          {/* Target 10-20° Aero Band */}
           <rect x="44" y={150 - 20 * 3} width="740" height={10 * 3} fill="rgba(13, 138, 82, 0.13)" />
           <rect x="598" y="8" width="184" height="19" rx="4" fill="#e6f5ee" />
-          <text x="606" y="21" fontSize="10" fontWeight="600" fill="#0d8a52" fontFamily="JetBrains Mono, monospace">
+          <text
+            x="606"
+            y="21"
+            fontSize="10"
+            fontWeight="600"
+            fill="#0d8a52"
+            fontFamily="Inter, sans-serif"
+          >
             TARGET AERO BAND: 10°–20°
           </text>
 
-          {/* Horizontal Y grid */}
           {[10, 20, 30, 40].map((deg) => {
             const y = 150 - deg * 3;
             return (
               <g key={deg}>
                 <line x1="44" y1={y} x2="784" y2={y} stroke="#e2e2da" strokeWidth="1" />
-                <text x="8" y={y + 4} fontSize="10.5" fill="#707887" fontFamily="JetBrains Mono, monospace">
+                <text x="8" y={y + 4} fontSize="10.5" fill="#707887" fontFamily="Inter, sans-serif">
                   {deg}°
                 </text>
               </g>
             );
           })}
 
-          {/* Torso Angle Polyline */}
           {activeSession.samples.length > 1 && (
             <polyline
               fill="none"
@@ -759,19 +898,18 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
         )}
       </div>
 
-      {/* 30-Minute Still-Frame Checkpoints & Side-by-Side Comparison */}
+      {/* 30-Minute Still-Frame Checkpoints */}
       <div className="card">
         <div className="card-header" style={{ flexWrap: 'wrap' }}>
           <div>
             <h2 className="card-title">
-              <Columns2 size={16} /> 30-Minute Still-Frame Checkpoints &amp; Drift Compare
+              <Columns2 size={16} /> 30-Minute Posture Checkpoints
             </h2>
             <p className="card-subtitle">
-              Captures 1 lightweight annotated frame every 30 minutes (plus late-ride sit-up alerts) —{' '}
+              Compare your fresh start against late-ride fatigue —{' '}
               <span className="mono">
                 {checkpoints.length} snapshots (~
-                {(checkpoints.reduce((s, c) => s + c.estimatedBytes, 0) / 1024).toFixed(0)} KB total
-                vs ~58 GB for 6h video)
+                {(checkpoints.reduce((s, c) => s + c.estimatedBytes, 0) / 1024).toFixed(0)} KB total)
               </span>
               .
             </p>
@@ -791,7 +929,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
                 }
               }}
             >
-              <Camera size={14} /> Snapshot Now
+              <Camera size={14} /> Snapshot now
             </button>
           )}
         </div>
@@ -800,19 +938,25 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
           <div className="stack-md">
             <div className="grid-2 grid-2-equal" style={{ gap: 14 }}>
               <div>
-                <div className="row-wrap" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                <div
+                  className="row-wrap"
+                  style={{ justifyContent: 'space-between', marginBottom: 6 }}
+                >
                   <span style={{ fontWeight: 700, fontSize: 13 }}>
-                    Baseline Checkpoint ({baselineCp.label})
+                    Baseline ({baselineCp.label})
                   </span>
-                  <span className="badge badge-optimal mono">Fresh Reference</span>
+                  <span className="badge badge-optimal mono">Fresh start</span>
                 </div>
                 <CheckpointVisual checkpoint={baselineCp} />
               </div>
 
               <div>
-                <div className="row-wrap" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                <div
+                  className="row-wrap"
+                  style={{ justifyContent: 'space-between', marginBottom: 6 }}
+                >
                   <span style={{ fontWeight: 700, fontSize: 13 }}>
-                    Comparison Checkpoint ({compareCp.label})
+                    Comparison ({compareCp.label})
                   </span>
                   <span
                     className={`badge mono ${
@@ -824,7 +968,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
                     }`}
                   >
                     Torso {compareCp.torsoAngleDeg - baselineCp.torsoAngleDeg >= 0 ? '+' : ''}
-                    {(compareCp.torsoAngleDeg - baselineCp.torsoAngleDeg).toFixed(1)}° · Estimated head{' '}
+                    {(compareCp.torsoAngleDeg - baselineCp.torsoAngleDeg).toFixed(1)}° · Head{' '}
                     {compareCp.headElevationOffsetMm - baselineCp.headElevationOffsetMm >= 0
                       ? '+'
                       : ''}
@@ -835,10 +979,17 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
               </div>
             </div>
 
-            {/* Interactive 30-Minute Timeline Filmstrip */}
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)', marginBottom: 8 }}>
-                Click any 30-minute checkpoint to compare against {baselineCp.label}:
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: 'var(--ink-muted)',
+                  marginBottom: 8,
+                }}
+              >
+                Click any checkpoint to compare against {baselineCp.label} (double-click to set a
+                new baseline):
               </div>
               <div
                 style={{
@@ -889,7 +1040,10 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
                           }}
                         />
                       </div>
-                      <div className="mono" style={{ fontSize: 11.5, color: 'var(--ink-secondary)', marginTop: 3 }}>
+                      <div
+                        className="mono"
+                        style={{ fontSize: 11.5, color: 'var(--ink-secondary)', marginTop: 3 }}
+                      >
                         Torso {cp.torsoAngleDeg}°
                       </div>
                       <div style={{ fontSize: 10.5, color: 'var(--ink-muted)', marginTop: 2 }}>
@@ -909,18 +1063,19 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
           </div>
         ) : (
           <div style={{ fontSize: 13.5, color: 'var(--ink-muted)' }}>
-            Checkpoints appear automatically every 30 minutes during an endurance session.
+            Checkpoints appear automatically every 30 minutes during a live session.
           </div>
         )}
       </div>
 
-      {/* Hour-by-Hour Fatigue Drift Table */}
+      {/* Hour-by-Hour Table */}
       <div className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Hour-by-Hour Aero Durability Breakdown</h2>
+            <h2 className="card-title">Hour-by-Hour Durability</h2>
             <p className="card-subtitle">
-              Identify the exact hour when cervical or lumbar fatigue triggers sit-ups so you can raise pad stack 5–10 mm or build aero-volume durability.
+              Spot when fatigue triggers sit-ups so you know whether to raise pad stack 5–10 mm or
+              build aero time.
             </p>
           </div>
         </div>
@@ -930,10 +1085,10 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
               <tr>
                 <th>Segment</th>
                 <th>Held in Aero</th>
-                <th>Mean Torso Pitch</th>
+                <th>Mean Torso</th>
                 <th>Mean Closed Hip</th>
-                <th>Sit-Up Bouts</th>
-                <th>Coaching Takeaway</th>
+                <th>Sit-Ups</th>
+                <th>Takeaway</th>
               </tr>
             </thead>
             <tbody>
@@ -960,8 +1115,8 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
                     {row.inPositionPercent >= 85
                       ? 'Strong sustainable aero hold.'
                       : row.inPositionPercent >= 65
-                        ? 'Mild late-ride drift — check shoulder shrug & hydration cues.'
-                        : 'High sit-up rate — test +5–10 mm pad stack or 60–70% aero volume block.'}
+                        ? 'Mild late-ride drift — check shoulder shrug & hydration.'
+                        : 'High sit-up rate — test +5–10 mm pad stack or build aero endurance.'}
                   </td>
                 </tr>
               ))}
@@ -969,11 +1124,17 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
           </table>
         </div>
       </div>
+
       {showDriveModal && !activeSession.isDemo && (
         <div className="modal-backdrop">
-          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="endurance-drive-title">
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="endurance-drive-title"
+          >
             <h3 id="endurance-drive-title" style={{ margin: '0 0 8px' }}>
-              Save Endurance Telemetry to Google Drive?
+              Save Long Ride Telemetry to Google Drive?
             </h3>
             <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
               <strong>Action:</strong> Upload 1 JSON endurance report (
@@ -982,8 +1143,8 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
             {!isDriveExportConfigured() && (
               <div className="alert alert-warn" style={{ marginBottom: 14, fontSize: 12.5 }}>
                 <div>
-                  Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> for direct Drive export, or
-                  use <strong>Export CSV</strong> to save locally right now.
+                  Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> for direct Drive
+                  export, or use <strong>Export CSV</strong> to save locally right now.
                 </div>
               </div>
             )}
@@ -991,7 +1152,11 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
               <button type="button" className="btn" onClick={() => setShowDriveModal(false)}>
                 Cancel
               </button>
-              <button type="button" className="btn btn-primary" onClick={handleConfirmDriveUpload}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleConfirmDriveUpload}
+              >
                 Confirm Upload
               </button>
             </div>
