@@ -3,39 +3,40 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Download,
   RotateCcw,
   Save,
   Sliders,
   Sparkles,
   Wrench,
 } from 'lucide-react';
-import { DEMO_SCENARIOS } from '../engine/simulator';
+import { DEMO_SCENARIOS, type DemoScenario } from '../demo/scenarios';
+import { downloadBlobLocally } from '../services/storage';
 import { computeJointAngles } from '../engine/kinematics';
 import type {
   BikeConfig,
   FitAnalysisReport,
   PoseFrame,
   PoseFrameLandmarks,
-  RiderProfile,
   TTTRuleset,
 } from '../engine/types';
 import { KinematicCanvas } from './KinematicCanvas';
 
-interface DemoLabViewProps {
-  activeScenarioId: string;
-  onSelectScenario: (scenarioId: string) => void;
-  rider: RiderProfile;
+interface FitLabViewProps {
+  activeScenarioId?: string;
+  onSelectScenario: (scenario: DemoScenario | null) => void;
+  source: 'Demo' | 'Capture' | 'Simulation';
   bike: BikeConfig;
   frames: PoseFrame[];
   report: FitAnalysisReport;
   onUpdateBike: (patch: Partial<BikeConfig>) => void;
   onResetScenario: () => void;
   onApplyTopFixes: () => void;
-  onSaveSession: () => void;
+  onSaveBike?: () => void;
   onGoToWrenchGuide: () => void;
 }
 
-export const DemoLabView: React.FC<DemoLabViewProps> = ({
+export const FitLabView: React.FC<FitLabViewProps> = ({
   activeScenarioId,
   onSelectScenario,
   bike,
@@ -44,11 +45,12 @@ export const DemoLabView: React.FC<DemoLabViewProps> = ({
   onUpdateBike,
   onResetScenario,
   onApplyTopFixes,
-  onSaveSession,
+  onSaveBike,
+  source,
   onGoToWrenchGuide,
 }) => {
   const [manualPins, setManualPins] = useState<PoseFrameLandmarks | null>(null);
-  const [savedToast, setSavedToast] = useState(false);
+  const isDemo = source === 'Demo';
 
   const manualAngles = useMemo(
     () => (manualPins ? computeJointAngles(manualPins) : null),
@@ -68,23 +70,35 @@ export const DemoLabView: React.FC<DemoLabViewProps> = ({
     <div className="stack-md">
       <div className="page-header">
         <div>
-          <h1>Interactive Bike Fit Demo Lab</h1>
+          <h1>{isDemo ? 'Interactive Bike Fit Demo Lab' : `Fit Lab · ${bike.name}`}</h1>
           <p>
-            Explore realistic TTT, Road, and Gravel Commuter biomechanical simulations while off the bike.
-            Test millimeter adjustments live and see exact joint angles, coupled drift, and wrench guidance update instantly.
+            {isDemo
+              ? 'Explore sample riders and bikes. Demo changes stay out of your garage, history and sync.'
+              : source === 'Capture'
+                ? 'Showing your last capture. Moving a slider previews a simulation. Reset to return to the capture.'
+                : 'Simulated angles from your rider and bike settings. Check the starting measurements in Rider & Garage before recording a fit.'}
           </p>
         </div>
         <div className="row-wrap">
           <button
             type="button"
-            className="btn"
-            onClick={() => {
-              setManualPins(null);
-              onResetScenario();
-            }}
+            className="btn btn-dark"
+            onClick={() => onSelectScenario(isDemo ? null : DEMO_SCENARIOS[0])}
           >
-            <RotateCcw size={15} /> Reset Baseline
+            {isDemo ? 'Return to My Fit' : 'Explore Demo Scenarios'}
           </button>
+          {(isDemo || onSaveBike || manualPins) && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setManualPins(null);
+                onResetScenario();
+              }}
+            >
+              <RotateCcw size={15} /> Reset Baseline
+            </button>
+          )}
           {hasApplicableFix && (
             <button
               type="button"
@@ -94,49 +108,49 @@ export const DemoLabView: React.FC<DemoLabViewProps> = ({
                 onApplyTopFixes();
               }}
             >
-              <Sparkles size={15} /> Apply Recommended Fixes
+              <Sparkles size={15} /> Preview First Adjustment
             </button>
           )}
           <button
             type="button"
-            className="btn btn-dark"
-            onClick={() => {
-              onSaveSession();
-              setSavedToast(true);
-              setTimeout(() => setSavedToast(false), 2600);
-            }}
+            className="btn"
+            onClick={() => downloadBlobLocally(
+              new Blob([JSON.stringify({ source, bike, report }, null, 2)], { type: 'application/json' }),
+              `velofit-${source.toLowerCase()}-${Date.now()}.json`
+            )}
           >
-            <Save size={15} /> {savedToast ? 'Saved to History' : 'Save Fit Snapshot'}
+            <Download size={15} /> Download {isDemo ? 'Demo' : 'Fit'} Snapshot
           </button>
         </div>
       </div>
 
-      {/* Discipline Demo Scenario Switcher */}
-      <div className="scenario-grid" role="tablist" aria-label="Demo scenarios">
-        {DEMO_SCENARIOS.map((sc) => {
-          const active = sc.id === activeScenarioId;
-          return (
-            <button
-              key={sc.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={`scenario-btn ${active ? 'active' : ''}`}
-              onClick={() => {
-                setManualPins(null);
-                onSelectScenario(sc.id);
-              }}
-            >
-              <div className="row-wrap" style={{ justifyContent: 'space-between', width: '100%' }}>
-                <span className="badge badge-primary">{sc.badge}</span>
-                {active && <span className="badge badge-neutral">Active</span>}
-              </div>
-              <div className="scenario-btn-title">{sc.name}</div>
-              <div className="scenario-btn-sub">{sc.subtitle}</div>
-            </button>
-          );
-        })}
-      </div>
+      {isDemo && (
+        <div className="scenario-grid" role="tablist" aria-label="Demo scenarios">
+          {DEMO_SCENARIOS.map((sc) => {
+            const active = sc.id === activeScenarioId;
+            return (
+              <button
+                key={sc.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`scenario-btn ${active ? 'active' : ''}`}
+                onClick={() => {
+                  setManualPins(null);
+                  onSelectScenario(sc);
+                }}
+              >
+                <div className="row-wrap" style={{ justifyContent: 'space-between', width: '100%' }}>
+                  <span className="badge badge-primary">{sc.badge}</span>
+                  {active && <span className="badge badge-neutral">Active</span>}
+                </div>
+                <div className="scenario-btn-title">{sc.name}</div>
+                <div className="scenario-btn-sub">{sc.subtitle}</div>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {report.hardStopAlert.triggered && (
         <div className="alert alert-danger" role="alert">
@@ -180,7 +194,9 @@ export const DemoLabView: React.FC<DemoLabViewProps> = ({
                   <Sliders size={16} /> Live Geometry Sandbox — {bike.name}
                 </h2>
                 <p className="card-subtitle">
-                  Move contact points in real time to preview inverse-kinematic response and score changes.
+                  {isDemo
+                    ? 'Adjustments affect this example only.'
+                    : 'Changes are temporary until saved. Leaving the lab and playbook discards the preview.'}
                 </p>
               </div>
               <span className="badge badge-neutral mono">
@@ -188,6 +204,11 @@ export const DemoLabView: React.FC<DemoLabViewProps> = ({
               </span>
             </div>
 
+            {onSaveBike && (
+              <button type="button" className="btn btn-primary" onClick={onSaveBike} style={{ marginBottom: 14 }}>
+                <Save size={15} /> Save Changes to Garage
+              </button>
+            )}
             <div className="grid-2 grid-2-equal" style={{ gap: 14 }}>
               <div className="field-group">
                 <label className="field-label" htmlFor="sim-saddle-h">
@@ -357,6 +378,9 @@ export const DemoLabView: React.FC<DemoLabViewProps> = ({
               </span>
             </div>
 
+            {report.kinematics.calibration.warnings.map((warning) => (
+              <div className="alert alert-warn" key={warning}>{warning}</div>
+            ))}
             {report.scoreCapsApplied.length > 0 && (
               <div className="alert alert-warn" style={{ marginBottom: 12, padding: '9px 12px' }}>
                 <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />

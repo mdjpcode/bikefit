@@ -1,3 +1,4 @@
+import { isDemoBike, isDemoRide, isDemoRider } from '../demo/legacy';
 import type {
   BikeConfig,
   EnduranceSessionSummary,
@@ -38,24 +39,41 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
+// Wait for commit (a successful request can still be rolled back), and keep a
+// report and its video in the same transaction, including on quota failures.
+async function transaction<T>(
+  stores: string | string[],
+  mode: IDBTransactionMode,
+  op: (tx: IDBTransaction) => IDBRequest<T>
+): Promise<T> {
+  const db = await openDb();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(stores, mode);
+      tx.onabort = () => reject(tx.error ?? new Error('Storage transaction aborted.'));
+      try {
+        const request = op(tx);
+        tx.oncomplete = () => resolve(request.result);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    });
+  } finally {
+    db.close();
+  }
+}
+
 function txPromise<T>(
   storeName: string,
   mode: IDBTransactionMode,
   op: (store: IDBObjectStore) => IDBRequest<T>
 ): Promise<T> {
-  return openDb().then(
-    (db) =>
-      new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(storeName, mode);
-        const store = tx.objectStore(storeName);
-        const req = op(store);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      })
-  );
+  return transaction(storeName, mode, (tx) => op(tx.objectStore(storeName)));
 }
 
 export async function saveRiderProfile(profile: RiderProfile): Promise<void> {
+  if (isDemoRider(profile)) return;
   await txPromise(STORES.STATE, 'readwrite', (s) => s.put(profile, 'rider_profile'));
 }
 
@@ -64,14 +82,24 @@ export async function loadRiderProfile(): Promise<RiderProfile | null> {
     const res = await txPromise<RiderProfile | undefined>(STORES.STATE, 'readonly', (s) =>
       s.get('rider_profile')
     );
-    return res ?? null;
+    return res && !isDemoRider(res) ? res : null;
   } catch {
     return null;
   }
 }
 
-export async function saveBikeGarage(bikes: BikeConfig[]): Promise<void> {
-  await txPromise(STORES.STATE, 'readwrite', (s) => s.put(bikes, 'bike_garage'));
+export async function saveBikeGarage(bikes: BikeConfig[], selectedBikeId: string): Promise<void> {
+  const personal = bikes.filter((bike) => !isDemoBike(bike));
+  if (!personal.length) return;
+  await txPromise(STORES.STATE, 'readwrite', (store) => {
+    store.put(selectedBikeId, 'selected_bike_id');
+    return store.put(personal, 'bike_garage');
+  });
+}
+
+export async function loadSelectedBikeId(): Promise<string | undefined> {
+  return txPromise<string | undefined>(STORES.STATE, 'readonly', (s) => s.get('selected_bike_id'))
+    .catch(() => undefined);
 }
 
 export async function loadBikeGarage(): Promise<BikeConfig[] | null> {
@@ -79,7 +107,7 @@ export async function loadBikeGarage(): Promise<BikeConfig[] | null> {
     const res = await txPromise<BikeConfig[] | undefined>(STORES.STATE, 'readonly', (s) =>
       s.get('bike_garage')
     );
-    return res ?? null;
+    return res?.filter((bike) => !isDemoBike(bike)) ?? null;
   } catch {
     return null;
   }
@@ -89,10 +117,11 @@ export async function saveFitSession(
   session: SavedFitSession,
   videoBlob?: Blob | null
 ): Promise<void> {
-  await txPromise(STORES.FIT_SESSIONS, 'readwrite', (s) => s.put(session));
-  if (videoBlob) {
-    await txPromise(STORES.VIDEO_BLOBS, 'readwrite', (s) => s.put(videoBlob, session.id));
-  }
+  if (session.isDemo) return;
+  await transaction([STORES.FIT_SESSIONS, STORES.VIDEO_BLOBS], 'readwrite', (tx) => {
+    if (videoBlob) tx.objectStore(STORES.VIDEO_BLOBS).put(videoBlob, session.id);
+    return tx.objectStore(STORES.FIT_SESSIONS).put(session);
+  });
 }
 
 export async function listFitSessions(): Promise<SavedFitSession[]> {
@@ -100,7 +129,7 @@ export async function listFitSessions(): Promise<SavedFitSession[]> {
     const all = await txPromise<SavedFitSession[]>(STORES.FIT_SESSIONS, 'readonly', (s) =>
       s.getAll()
     );
-    return (all || []).sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
+    return all.filter((s) => !s.isDemo).sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
   } catch {
     return [];
   }
@@ -118,11 +147,14 @@ export async function getSessionVideoBlob(sessionId: string): Promise<Blob | nul
 }
 
 export async function deleteFitSession(sessionId: string): Promise<void> {
-  await txPromise(STORES.FIT_SESSIONS, 'readwrite', (s) => s.delete(sessionId));
-  await txPromise(STORES.VIDEO_BLOBS, 'readwrite', (s) => s.delete(sessionId));
+  await transaction([STORES.FIT_SESSIONS, STORES.VIDEO_BLOBS], 'readwrite', (tx) => {
+    tx.objectStore(STORES.VIDEO_BLOBS).delete(sessionId);
+    return tx.objectStore(STORES.FIT_SESSIONS).delete(sessionId);
+  });
 }
 
 export async function saveEnduranceSession(session: EnduranceSessionSummary): Promise<void> {
+  if (isDemoRide(session)) return;
   await txPromise(STORES.ENDURANCE_SESSIONS, 'readwrite', (s) => s.put(session));
 }
 
@@ -133,7 +165,7 @@ export async function listEnduranceSessions(): Promise<EnduranceSessionSummary[]
       'readonly',
       (s) => s.getAll()
     );
-    return (all || []).sort((a, b) => b.startedAtIso.localeCompare(a.startedAtIso));
+    return all.filter((s) => !isDemoRide(s)).sort((a, b) => b.startedAtIso.localeCompare(a.startedAtIso));
   } catch {
     return [];
   }

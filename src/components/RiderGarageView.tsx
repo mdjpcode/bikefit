@@ -171,7 +171,7 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
               <Bike size={16} /> Your Bike Garage (TTT · Road · Gravel Commuter)
             </h2>
             <p className="card-subtitle">
-              All physical coordinates reference Bottom Bracket (0,0) and Saddle 80 mm BRP.
+              Check the starting measurements and edit geometry in Fit Lab. All coordinates reference the bottom bracket and saddle 80 mm BRP.
             </p>
           </div>
         </div>
@@ -198,6 +198,18 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
               </button>
             );
           })}
+        </div>
+        <div className="grid-2 grid-2-equal" style={{ marginTop: 14 }}>
+          <label className="field-group">
+            <span className="field-label">Rider name</span>
+            <input className="input" value={rider.name} placeholder="Your name"
+              onChange={(e) => onUpdateRider({ ...rider, name: e.target.value })} />
+          </label>
+          <label className="field-group">
+            <span className="field-label">Bike name</span>
+            <input className="input" value={bike.name}
+              onChange={(e) => onUpdateBike({ name: e.target.value })} />
+          </label>
         </div>
       </div>
 
@@ -707,8 +719,7 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
         </div>
         {savedSessions.length === 0 ? (
           <div style={{ fontSize: 13.5, color: 'var(--ink-muted)' }}>
-            No saved sessions yet. Click <strong>Save Fit Snapshot</strong> in the Demo Lab or record a
-            clip in Camera Capture to start your progression log.
+            No saved sessions yet. Record a clip or import a pose file in Camera Capture to start your log.
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
