@@ -36,6 +36,18 @@ describe('Captured pose analysis', () => {
     expect(() => analyzeCapture(stationary, 170)).toThrow(/Calibration failed/);
   });
 
+  it('rejects an apparently circular path when the toe was never tracked', () => {
+    const hidden = structuredClone(frames);
+    for (const f of hidden) f.landmarks.toe.confidence = 0;
+    expect(() => analyzeCapture(hidden, 170)).toThrow(/No reliable detections for toe/);
+  });
+
+  it('requires the existing 80% core confidence threshold before scoring', () => {
+    const hidden = structuredClone(frames);
+    for (const f of hidden.slice(0, frames.length * 0.9)) f.landmarks.hip.confidence = 0;
+    expect(() => analyzeCapture(hidden, 170)).toThrow(/Pose confidence dropped on 90%/);
+  });
+
   it('rejects a clip with no usable core detections', () => {
     const hidden = structuredClone(frames);
     for (const f of hidden) f.landmarks.hip.confidence = 0;

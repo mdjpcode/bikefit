@@ -7,6 +7,8 @@ import type {
   PoseFrameLandmarks,
 } from './types';
 
+const MIN_CORE_FRAME_RATIO = 0.8;
+
 const ALL_LANDMARKS: LandmarkName[] = [
   'toe',
   'heel',
@@ -227,6 +229,12 @@ export function evaluatePedalCircleCalibration(
     };
   }
 
+  const missing = ALL_LANDMARKS.filter((name) =>
+    !frames.some((frame) => frame.landmarks[name].confidence >= 0.35)
+  );
+  if (missing.length) {
+    warnings.push(`No reliable detections for ${missing.join(', ')}. Check the full rider is visible.`);
+  }
   const toeXs = frames.map((f) => f.landmarks.toe.x);
   const toeYs = frames.map((f) => f.landmarks.toe.y);
 
@@ -265,7 +273,7 @@ export function evaluatePedalCircleCalibration(
     fpsStatus = 'acceptable';
   }
 
-  if (validFrameRatio < 0.8) {
+  if (validFrameRatio < MIN_CORE_FRAME_RATIO) {
     warnings.push(
       `Pose confidence dropped on ${Math.round((1 - validFrameRatio) * 100)}% of frames. Ensure front-lit illumination and fitted cycling kit (avoid loose jackets obscuring hip/knee).`
     );
@@ -291,7 +299,8 @@ export function evaluatePedalCircleCalibration(
   const mmPerPx = ry > 1e-6 ? crankLengthMm / ry : 1;
 
   return {
-    valid: yawStatus !== 'reject' && ry > 1e-3 && validFrameRatio > 0 && crossings > 0,
+    valid: yawStatus !== 'reject' && ry > 1e-3 && crossings > 0 &&
+      validFrameRatio >= MIN_CORE_FRAME_RATIO && missing.length === 0,
     fps: Math.round(sampleRateHz),
     fpsStatus,
     pedalCircleAspectRatio: Number(aspectRatio.toFixed(3)),
