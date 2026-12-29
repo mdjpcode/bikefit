@@ -201,7 +201,7 @@ export function filterPoseSequence(
 /**
  * Evaluate pedal-circle eccentricity (yaw skew check) and crank-length mm/px calibration.
  * Viewed squarely at 90 deg, 5th-metatarsal trajectory traces a circle of aspect ratio ~1.0.
- * Yaw angle psi compresses horizontal radius by cos(psi); reject if aspect ratio < 0.978 (warn < 0.985).
+ * Yaw angle psi compresses horizontal radius by cos(psi); reject if aspect ratio < 0.965 (warn < 0.985).
  */
 export function evaluatePedalCircleCalibration(
   frames: PoseFrame[],
@@ -283,7 +283,7 @@ export function evaluatePedalCircleCalibration(
   }
   const durationSec =
     (frames[frames.length - 1].timestampMs - frames[0].timestampMs) / 1000;
-  const revolutionsDetected = Math.max(1, crossings);
+  const revolutionsDetected = crossings;
   const cadenceRpm =
     durationSec > 0.5 ? Math.round((revolutionsDetected / durationSec) * 60) : 0;
 
@@ -291,7 +291,7 @@ export function evaluatePedalCircleCalibration(
   const mmPerPx = ry > 1e-6 ? crankLengthMm / ry : 1;
 
   return {
-    valid: yawStatus !== 'reject' && ry > 1e-3,
+    valid: yawStatus !== 'reject' && ry > 1e-3 && validFrameRatio > 0 && crossings > 0,
     fps: Math.round(sampleRateHz),
     fpsStatus,
     pedalCircleAspectRatio: Number(aspectRatio.toFixed(3)),
@@ -315,6 +315,30 @@ export function processDynamicPoseSequence(
   rawFrames: PoseFrame[],
   crankLengthMm: number
 ): DynamicKinematicsSummary {
+  return analyzeSequence(rawFrames, crankLengthMm).summary;
+}
+
+// Video landmarks are in pixels relative to the image. The lab draws millimetres
+// relative to the bottom bracket, using the same pedal circle as the analysis.
+export function analyzeCapture(rawFrames: PoseFrame[], crankLengthMm: number) {
+  const { filtered, summary, cx, cy } = analyzeSequence(rawFrames, crankLengthMm);
+  const { valid, warnings, mmPerPx } = summary.calibration;
+  if (!valid) {
+    throw new Error(['Calibration failed. Record steady pedaling with the full rider in view.', ...warnings].join(' '));
+  }
+  const frames = filtered.map((frame) => {
+    const landmarks = {} as PoseFrameLandmarks;
+    for (const name of ALL_LANDMARKS) {
+      const { x, y, confidence } = frame.landmarks[name];
+      landmarks[name] = { x: (x - cx) * mmPerPx, y: (y - cy) * mmPerPx, confidence };
+    }
+    return { ...frame, landmarks };
+  });
+  return { frames, summary };
+}
+
+function analyzeSequence(rawFrames: PoseFrame[], crankLengthMm: number) {
+  if (!rawFrames.length) throw new Error('No pose frames to analyze.');
   const { filtered, validFrameRatio, sampleRateHz } = filterPoseSequence(rawFrames);
   const calibration = evaluatePedalCircleCalibration(
     filtered,
@@ -457,7 +481,7 @@ export function processDynamicPoseSequence(
   // 2D sagittal video reads ~2.2° more bent than 3D MoCap due to 2-3 cm frontal knee adduction
   const bdc3DAdjusted = Math.max(0, bdcRaw2D - 2.2);
 
-  return {
+  const summary: DynamicKinematicsSummary = {
     calibration,
     bdcKneeFlexionRaw2DDeg: Number(bdcRaw2D.toFixed(1)),
     bdcKneeFlexion3DAdjustedDeg: Number(bdc3DAdjusted.toFixed(1)),
@@ -490,4 +514,5 @@ export function processDynamicPoseSequence(
     tdcFrameIndex: repTdcIdx,
     cycleCount: cycles.length,
   };
+  return { filtered, summary, cx, cy };
 }

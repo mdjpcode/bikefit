@@ -6,7 +6,7 @@ import {
   ExternalLink,
   FileJson,
 } from 'lucide-react';
-import { processDynamicPoseSequence } from '../engine/signalProcessing';
+import { analyzeCapture } from '../engine/signalProcessing';
 import type { BikeConfig, DynamicKinematicsSummary, PoseFrame } from '../engine/types';
 import { COLAB_NOTEBOOK_URL, parseColabPoseJson } from '../services/colabPoseImport';
 import {
@@ -41,7 +41,7 @@ export const ColabGpuPanel: React.FC<ColabGpuPanelProps> = ({
 
   const processExportText = (rawText: string, sourceLabel: string) => {
     const colabData = parseColabPoseJson(rawText);
-    const summary = processDynamicPoseSequence(colabData.frames, bike.crankLengthMm);
+    const capture = analyzeCapture(colabData.frames, bike.crankLengthMm);
     const durationSec = Math.max(
       1,
       Math.round(
@@ -54,9 +54,9 @@ export const ColabGpuPanel: React.FC<ColabGpuPanelProps> = ({
       `Loaded ${colabData.frames.length} ViTPose GPU frames (${colabData.fps} fps, ${colabData.model}) from ${sourceLabel}. Opening Wrench Playbook…`
     );
     onColabPoseLoaded({
-      frames: colabData.frames,
-      summary,
-      videoBlob: recordedBlob,
+      ...capture,
+      // A separately imported pose file may belong to a completely different clip.
+      videoBlob: null,
       durationSec,
       title: `${bike.name} — ViTPose GPU (${colabData.sourceClip})`,
     });

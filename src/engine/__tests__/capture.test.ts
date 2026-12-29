@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { parseColabPoseJson } from '../../services/colabPoseImport';
+import { STARTER_GARAGE, STARTER_RIDER } from '../../services/defaults';
+import { analyzeCapture, evaluatePedalCircleCalibration } from '../signalProcessing';
+import { simulatePedalSequence } from '../simulator';
+
+const bike = STARTER_GARAGE[1];
+const frames = simulatePedalSequence(STARTER_RIDER, bike).map(({ timestampMs, landmarks }) => {
+  for (const point of Object.values(landmarks)) {
+    point.x = 720 + point.x / 2;
+    point.y = 190 + point.y / 2;
+  }
+  return { timestampMs, landmarks };
+});
+
+describe('Captured pose analysis', () => {
+  it('converts camera pixels to millimetres centered on the crank for the lab', () => {
+    const result = analyzeCapture(frames, bike.crankLengthMm);
+    const ys = result.frames.map((f) => f.landmarks.toe.y);
+    expect(Math.min(...ys)).toBeCloseTo(-bike.crankLengthMm);
+    expect(Math.max(...ys)).toBeCloseTo(bike.crankLengthMm);
+    expect(result.summary.calibration.mmPerPx).toBeCloseTo(2, 1);
+    expect(result.summary.calibration.cadenceRpm).toBe(90);
+    expect(frames[0].landmarks.toe.x).toBe(720);
+  });
+
+  it('withholds a report when the camera is skewed', () => {
+    const skewed = structuredClone(frames);
+    for (const f of skewed) f.landmarks.toe.x *= 0.6;
+    expect(() => analyzeCapture(skewed, bike.crankLengthMm)).toThrow(/Camera yaw skew/);
+  });
+
+  it('does not invent a revolution for a stationary recording', () => {
+    const stationary = frames.map((f) => ({ ...f, landmarks: frames[0].landmarks }));
+    expect(evaluatePedalCircleCalibration(stationary, 170, 60, 1).revolutionsDetected).toBe(0);
+    expect(() => analyzeCapture(stationary, 170)).toThrow(/Calibration failed/);
+  });
+
+  it('rejects a clip with no usable core detections', () => {
+    const hidden = structuredClone(frames);
+    for (const f of hidden) f.landmarks.hip.confidence = 0;
+    expect(() => analyzeCapture(hidden, 170)).toThrow(/Pose confidence/);
+  });
+
+  it('rejects incomplete landmark data and non-increasing Colab timestamps', () => {
+    const json = (data: unknown) => JSON.stringify({ schema: 'velofit-colab-pose-v1', frames: data });
+    const invalid = structuredClone(frames);
+    for (const f of invalid) f.landmarks.hip.confidence = NaN;
+    expect(() => parseColabPoseJson(json(invalid))).toThrow(/8-landmark/);
+    expect(() => parseColabPoseJson(json(frames.slice().reverse()))).toThrow(/timestamps/);
+  });
+});
