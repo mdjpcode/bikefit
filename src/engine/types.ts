@@ -60,6 +60,7 @@ export interface LoggedSymptom {
 }
 
 export interface RiderProfile {
+  measurementsConfirmed?: boolean;
   name: string;
   heightCm: number;
   inseamCm: number;
@@ -86,6 +87,7 @@ export interface RiderProfile {
 }
 
 export interface BikeConfig {
+  measurementsConfirmed?: boolean;
   id: string;
   name: string;
   discipline: Discipline;
@@ -155,6 +157,7 @@ export interface PoseFrame {
 }
 
 export interface CalibrationQuality {
+  estimatedFeet?: boolean;
   valid: boolean;
   fps: number;
   fpsStatus: 'optimal' | 'acceptable' | 'low';
@@ -190,6 +193,9 @@ export interface DynamicKinematicsSummary {
   maxExtensionCrankDeg: number;
   tdcKneeFlexionDeg: number;
   // Hip & Torso
+  cycleMinHipDeg?: number;
+  cycleMaxHipDeg?: number;
+  cycleMaxKneeFlexionDeg?: number;
   hipClosedTdcDeg: number;
   hipOpenBdcDeg: number;
   torsoAngleMeanDeg: number;
@@ -321,6 +327,7 @@ export interface AdaptationPhase {
 }
 
 export interface FitAnalysisReport {
+  needsConfirmation?: boolean;
   generatedAtIso: string;
   discipline: Discipline;
   overallScore: number; // 0-100

@@ -87,7 +87,7 @@ export function buildPlaybookAndAdaptation(input: PlaybookInput): {
     kinematics.footPitchBdcDeg > 22 ||
     rider.screening.ankleWbltCm < 6;
 
-  if (hasFootOrAchilles && bike.pedalSystem !== 'commuter_flat') {
+  if (!kinematics.calibration.estimatedFeet && hasFootOrAchilles && bike.pedalSystem !== 'commuter_flat') {
     const cleatCoupling = cleatShiftHeightCoupling(6, Math.max(12, kinematics.footPitchBdcDeg));
     recommendations.push({
       id: 'rec_cleat_rearward',

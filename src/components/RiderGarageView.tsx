@@ -31,6 +31,8 @@ import type {
   SymptomLocation,
 } from '../engine/types';
 
+import { MeasurementFields } from './MeasurementFields';
+
 interface RiderGarageViewProps {
   rider: RiderProfile;
   bike: BikeConfig;
@@ -71,6 +73,7 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
   onImportSyncBundle,
 }) => {
   const [swapTargetPedal, setSwapTargetPedal] = useState<PedalTypeId>('shimano_spd_2bolt');
+  const [side, setSide] = useState<RiderProfile['symptoms'][number]['side']>('bilateral');
   const [newSymptomLoc, setNewSymptomLoc] = useState<SymptomLocation>('anterior_knee');
   const [newSymptomSeverity, setNewSymptomSeverity] = useState(4);
   const [newSymptomOnset, setNewSymptomOnset] = useState(45);
@@ -136,7 +139,7 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
         ...filtered,
         {
           location: newSymptomLoc,
-          side: 'bilateral',
+          side,
           severity: newSymptomSeverity,
           onsetMinutes: newSymptomOnset,
         },
@@ -213,6 +216,7 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
         </div>
       </div>
 
+      <MeasurementFields key={bike.id} rider={rider} bike={bike} onUpdateRider={onUpdateRider} onUpdateBike={onUpdateBike} />
       <div className="grid-2 grid-2-equal">
         {/* Layer 2: Off-Bike Physical Screening & Anthropometry */}
         <div className="card stack-sm">
@@ -471,6 +475,10 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
               aria-label="Severity 1 to 10"
               placeholder="Severity (1-10)"
             />
+            <select aria-label="Symptom side" className="select" value={side}
+              onChange={e => setSide(e.target.value as typeof side)}>
+              {['bilateral', 'left', 'right', 'central'].map(s => <option key={s}>{s}</option>)}
+            </select>
             <button type="button" className="btn btn-dark" onClick={addSymptom}>
               Log Tag ({newSymptomSeverity}/10)
             </button>
@@ -497,7 +505,7 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
               {rider.symptoms.map((s) => (
                 <span key={s.location} className="badge badge-warn">
                   {SYMPTOM_OPTIONS.find((o) => o.id === s.location)?.label}: {s.severity}/10 @{' '}
-                  {s.onsetMinutes}m
+                  {s.onsetMinutes}m · {s.side}
                   <button
                     type="button"
                     onClick={() => removeSymptom(s.location)}
@@ -658,8 +666,9 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
                 ))}
               </select>
               <div className="mono" style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--accent-primary)' }}>
-                Saddle Height Offset: {pedalDeltaMm > 0 ? '+' : ''}
-                {pedalDeltaMm} mm
+                {bike.measurementsConfirmed
+                  ? `Saddle Height Offset: ${pedalDeltaMm > 0 ? '+' : ''}${pedalDeltaMm} mm`
+                  : 'Confirm your components to calculate the saddle offset.'}
               </div>
             </div>
           </div>
@@ -668,7 +677,9 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
           <div className="kpi-box">
             <div className="kpi-label">Gravel Commuter Tire Compliance</div>
             <div className="kpi-value mono">
-              {gravelPsi.frontPsi} F / {gravelPsi.rearPsi} R psi
+              {bike.measurementsConfirmed && rider.measurementsConfirmed
+                ? `${gravelPsi.frontPsi} F / ${gravelPsi.rearPsi} R psi`
+                : 'Check measurements first'}
             </div>
             <div className="kpi-meta">{gravelPsi.note}</div>
             <div className="row-wrap" style={{ marginTop: 8 }}>

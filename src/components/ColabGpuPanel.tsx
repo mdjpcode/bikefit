@@ -41,7 +41,7 @@ export const ColabGpuPanel: React.FC<ColabGpuPanelProps> = ({
 
   const processExportText = (rawText: string, sourceLabel: string) => {
     const colabData = parseColabPoseJson(rawText);
-    const capture = analyzeCapture(colabData.frames, bike.crankLengthMm);
+    const capture = analyzeCapture(colabData.frames, bike.crankLengthMm, colabData.footLandmarks);
     const durationSec = Math.max(
       1,
       Math.round(
@@ -107,7 +107,7 @@ export const ColabGpuPanel: React.FC<ColabGpuPanelProps> = ({
       setDrivePoseFiles(files);
       if (files.length === 0) {
         setStatusMsg(
-          'No .velofit-pose.json files found in Google Drive yet. Run the Colab notebook first, or import a downloaded .velofit-pose.json file.'
+          'No .velofit-pose.json files found in Google Drive yet. Drive access is limited to app-authorized files. Download the processed JSON from Colab or Drive and import it from disk.'
         );
       }
     } catch (err) {

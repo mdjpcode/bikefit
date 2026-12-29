@@ -149,3 +149,12 @@ export function summarizeEnduranceSamples(params: {
     isDemo: params.isDemo,
   };
 }
+
+// Keep both endpoints and retain full-resolution samples for summaries and exports.
+export function chartSamples(samples: EnduranceTelemetrySample[]) {
+  const limit = 740;
+  if (samples.length <= limit) return samples;
+  return Array.from({ length: limit }, (_, i) =>
+    samples[Math.round(i * (samples.length - 1) / (limit - 1))]
+  );
+}

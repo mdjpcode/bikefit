@@ -143,6 +143,24 @@ export function filterPoseSequence(
     }
   }
 
+  // Reject discontinuous clips before filtering can smooth over lost tracking.
+  const maxGapMs = 250;
+  for (let i = 1; i < frames.length; i++) {
+    const dt = frames[i].timestampMs - frames[i - 1].timestampMs;
+    if (!(dt > 0 && dt <= maxGapMs)) throw new Error('Calibration failed. Interrupted timestamps.');
+  }
+  for (const name of ALL_LANDMARKS) {
+    let last = 0;
+    for (let i = 0; i < frames.length; i++) {
+      if (frames[i].timestampMs - frames[last].timestampMs > maxGapMs) {
+        const reason = !confs[name].some(c => c >= minConfidence)
+          ? 'No reliable detections for ' + name : 'Tracking gap longer than 250 ms for ' + name;
+        throw new Error(`Calibration failed. ${reason}. Pose confidence dropped on ${Math.round(100 * (1 - validFrames / frames.length))}% of frames.`);
+      }
+      if (confs[name][i] >= minConfidence) last = i;
+    }
+  }
+
   // Interpolate low-confidence points linearly before filtering
   for (const name of ALL_LANDMARKS) {
     const xArr = xs[name];
@@ -153,7 +171,8 @@ export function filterPoseSequence(
       if (cArr[i] >= minConfidence) {
         if (lastValid >= 0 && i - lastValid > 1) {
           for (let j = lastValid + 1; j < i; j++) {
-            const t = (j - lastValid) / (i - lastValid);
+            const t = (frames[j].timestampMs - frames[lastValid].timestampMs) /
+              (frames[i].timestampMs - frames[lastValid].timestampMs);
             xArr[j] = xArr[lastValid] + t * (xArr[i] - xArr[lastValid]);
             yArr[j] = yArr[lastValid] + t * (yArr[i] - yArr[lastValid]);
           }
@@ -329,11 +348,17 @@ export function processDynamicPoseSequence(
 
 // Video landmarks are in pixels relative to the image. The lab draws millimetres
 // relative to the bottom bracket, using the same pedal circle as the analysis.
-export function analyzeCapture(rawFrames: PoseFrame[], crankLengthMm: number) {
+export function analyzeCapture(
+  rawFrames: PoseFrame[], crankLengthMm: number, footLandmarks: 'estimated' | 'measured' = 'measured'
+) {
   const { filtered, summary, cx, cy } = analyzeSequence(rawFrames, crankLengthMm);
   const { valid, warnings, mmPerPx } = summary.calibration;
   if (!valid) {
     throw new Error(['Calibration failed. Record steady pedaling with the full rider in view.', ...warnings].join(' '));
+  }
+  if (footLandmarks === 'estimated') {
+    summary.calibration.estimatedFeet = true;
+    warnings.push('Provisional calibration. Foot landmarks are estimated or unverified. Scale and crank angles may be inaccurate. Foot scoring and adjustments are disabled.');
   }
   const frames = filtered.map((frame) => {
     const landmarks = {} as PoseFrameLandmarks;
@@ -377,23 +402,24 @@ function analyzeSequence(rawFrames: PoseFrame[], crankLengthMm: number) {
 
   // Segment into revolutions by detecting wrap-around past 0° (TDC)
   const cycles: number[][] = [];
-  let currentCycle: number[] = [];
-  for (let i = 0; i < crankAngles.length; i++) {
-    if (i > 0 && crankAngles[i - 1] > 270 && crankAngles[i] < 90) {
-      if (currentCycle.length >= 8) {
-        cycles.push(currentCycle);
-      }
-      currentCycle = [];
+  let start = 0;
+  for (let i = 1; i <= crankAngles.length; i++) {
+    if (i < crankAngles.length && !(crankAngles[i - 1] > 270 && crankAngles[i] < 90)) continue;
+    const count = i - start;
+    // Allow one sample interval at the seam, but exclude partial edge strokes.
+    const tolerance = Math.min(45, 540 / count);
+    if (count >= 8 && crankAngles[start] + 360 - crankAngles[i - 1] <= tolerance) {
+      cycles.push(Array.from({ length: count }, (_, n) => start + n));
     }
-    currentCycle.push(i);
+    start = i;
   }
-  if (currentCycle.length >= 8) {
-    cycles.push(currentCycle);
-  }
-  if (cycles.length === 0 && filtered.length > 0) {
-    cycles.push(filtered.map((_, i) => i));
+  if (!cycles.length) {
+    throw new Error(['Calibration failed. Record a complete pedal stroke.', ...calibration.warnings].join(' '));
   }
 
+  const minHips: number[] = [];
+  const maxHips: number[] = [];
+  const maxKnees: number[] = [];
   const bdcKneeList: number[] = [];
   const maxExtKneeList: number[] = [];
   const maxExtCrankList: number[] = [];
@@ -462,9 +488,12 @@ function analyzeSequence(rawFrames: PoseFrame[], crankLengthMm: number) {
     bdcKneeList.push(anglesPerFrame[bestBdcIdx].kneeFlexionDeg);
     maxExtKneeList.push(minKneeFlex);
     maxExtCrankList.push(crankAngles[minKneeIdx]);
-    tdcKneeList.push(maxKneeFlex);
-    hipClosedList.push(minHip);
-    hipOpenList.push(maxHip);
+    maxKnees.push(maxKneeFlex);
+    minHips.push(minHip);
+    maxHips.push(maxHip);
+    tdcKneeList.push(anglesPerFrame[bestTdcIdx].kneeFlexionDeg);
+    hipClosedList.push(anglesPerFrame[bestTdcIdx].hipAngleDeg);
+    hipOpenList.push(anglesPerFrame[bestBdcIdx].hipAngleDeg);
     footTdcList.push(anglesPerFrame[bestTdcIdx].footPitchDeg);
     foot3List.push(anglesPerFrame[best3Idx].footPitchDeg);
     footBdcList.push(anglesPerFrame[bestBdcIdx].footPitchDeg);
@@ -481,8 +510,10 @@ function analyzeSequence(rawFrames: PoseFrame[], crankLengthMm: number) {
   const mean = (arr: number[]) =>
     arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : 0;
 
-  const hipXs = filtered.map((f) => f.landmarks.hip.x);
-  const hipYs = filtered.map((f) => f.landmarks.hip.y);
+  const complete = cycles.flat();
+  const cycleAngles = complete.map(i => anglesPerFrame[i]);
+  const hipXs = complete.map(i => filtered[i].landmarks.hip.x);
+  const hipYs = complete.map(i => filtered[i].landmarks.hip.y);
   const hipVerticalTravelMm = (Math.max(...hipYs) - Math.min(...hipYs)) * calibration.mmPerPx;
   const hipHorizontalTravelMm = (Math.max(...hipXs) - Math.min(...hipXs)) * calibration.mmPerPx;
 
@@ -497,20 +528,23 @@ function analyzeSequence(rawFrames: PoseFrame[], crankLengthMm: number) {
     maxExtensionKneeFlexionDeg: Number(mean(maxExtKneeList).toFixed(1)),
     maxExtensionCrankDeg: Number(mean(maxExtCrankList).toFixed(1)),
     tdcKneeFlexionDeg: Number(mean(tdcKneeList).toFixed(1)),
+    cycleMinHipDeg: Number(mean(minHips).toFixed(1)),
+    cycleMaxHipDeg: Number(mean(maxHips).toFixed(1)),
+    cycleMaxKneeFlexionDeg: Number(mean(maxKnees).toFixed(1)),
     hipClosedTdcDeg: Number(mean(hipClosedList).toFixed(1)),
     hipOpenBdcDeg: Number(mean(hipOpenList).toFixed(1)),
-    torsoAngleMeanDeg: Number(mean(anglesPerFrame.map((a) => a.torsoAngleDeg)).toFixed(1)),
+    torsoAngleMeanDeg: Number(mean(cycleAngles.map((a) => a.torsoAngleDeg)).toFixed(1)),
     shoulderAngleMeanDeg: Number(
-      mean(anglesPerFrame.map((a) => a.shoulderAngleDeg)).toFixed(1)
+      mean(cycleAngles.map((a) => a.shoulderAngleDeg)).toFixed(1)
     ),
     shoulderWristAngleMeanDeg: Number(
-      mean(anglesPerFrame.map((a) => a.shoulderWristAngleDeg)).toFixed(1)
+      mean(cycleAngles.map((a) => a.shoulderWristAngleDeg)).toFixed(1)
     ),
     elbowIncludedMeanDeg: Number(
-      mean(anglesPerFrame.map((a) => a.elbowIncludedDeg)).toFixed(1)
+      mean(cycleAngles.map((a) => a.elbowIncludedDeg)).toFixed(1)
     ),
     forearmPitchMeanDeg: Number(
-      mean(anglesPerFrame.map((a) => a.forearmPitchDeg)).toFixed(1)
+      mean(cycleAngles.map((a) => a.forearmPitchDeg)).toFixed(1)
     ),
     footPitchTdcDeg: Number(mean(footTdcList).toFixed(1)),
     footPitch3OClockDeg: Number(mean(foot3List).toFixed(1)),

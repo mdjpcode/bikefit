@@ -306,6 +306,8 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
         </div>
       </div>
 
+      {!report.needsConfirmation && !report.kinematics.calibration.estimatedFeet && <>
+      <p>Always follow the manufacturer’s torque and installation limits for your exact parts. Check event rules with the organizer.</p>
       {/* Carbon Torque & Mechanical Safety Table */}
       <div className="card">
         <div className="card-header">
@@ -338,6 +340,7 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
         </div>
       </div>
 
+      </>}
       {/* 14-28 Day Neuromuscular Adaptation Schedule */}
       <div className="card">
         <div className="card-header">

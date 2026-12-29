@@ -1,3 +1,5 @@
+import { runFitAnalysis } from '../diagnostics';
+import { computeJointAngles } from '../kinematics';
 import { describe, expect, it } from 'vitest';
 import { parseColabPoseJson } from '../../services/colabPoseImport';
 import { STARTER_GARAGE, STARTER_RIDER } from '../../services/defaults';
@@ -60,5 +62,48 @@ describe('Captured pose analysis', () => {
     for (const f of invalid) f.landmarks.hip.confidence = NaN;
     expect(() => parseColabPoseJson(json(invalid))).toThrow(/8-landmark/);
     expect(() => parseColabPoseJson(json(frames.slice().reverse()))).toThrow(/timestamps/);
+  });
+});
+
+describe('Measurement provenance', () => {
+  it('excludes partial strokes and measures TDC separately from the minimum', () => {
+    // Frames 40..79 are the only full revolution in this window.
+    const clip = simulatePedalSequence(STARTER_RIDER, bike).slice(15, 105);
+    const { summary, frames: tracked } = analyzeCapture(clip, 170);
+    expect(summary.cycleCount).toBe(1);
+    const tdc = computeJointAngles(tracked[summary.tdcFrameIndex].landmarks);
+    expect(summary.hipClosedTdcDeg).toBeCloseTo(tdc.hipAngleDeg, 1);
+    expect(summary.tdcKneeFlexionDeg).toBeCloseTo(tdc.kneeFlexionDeg, 1);
+    expect(summary.cycleMinHipDeg).toBeLessThan(summary.hipClosedTdcDeg);
+    expect(() => analyzeCapture(clip.slice(0, 44), 170)).toThrow(/complete pedal stroke/);
+  });
+
+  it('does not bridge dropped timestamps or a long occlusion', () => {
+    const clip = structuredClone(frames);
+    for (const f of clip.slice(120, 145)) f.landmarks.knee.confidence = 0;
+    expect(() => analyzeCapture(clip, 170)).toThrow(/Tracking gap/);
+    clip.splice(120, 25);
+    expect(() => analyzeCapture(clip, 170)).toThrow(/Interrupted timestamps/);
+  });
+
+  it('treats legacy pose data conservatively and excludes estimated pitch from scoring', () => {
+    const data = { schema: 'velofit-colab-pose-v1', frames };
+    const legacy = parseColabPoseJson(JSON.stringify(data));
+    expect(legacy.footLandmarks).toBe('estimated');
+    expect(parseColabPoseJson(JSON.stringify({ ...data, footLandmarks: 'measured' })).footLandmarks).toBe('measured');
+    const { summary } = analyzeCapture(frames, 170, legacy.footLandmarks);
+    const report = runFitAnalysis(STARTER_RIDER, bike, summary);
+    expect(summary.calibration.warnings.join(' ')).toContain('Provisional');
+    expect(report.metrics.some(m => m.id === 'foot_pitch_bdc')).toBe(false);
+    expect(report.recommendations).toEqual([]);
+    expect(runFitAnalysis(STARTER_RIDER, bike, { ...summary, footPitchBdcDeg: 85 }).overallScore)
+      .toEqual(report.overallScore);
+  });
+
+  it('withholds personal adjustments until both sets of measurements are checked', () => {
+    const { summary } = analyzeCapture(frames, 170);
+    const rider = { ...STARTER_RIDER, measurementsConfirmed: true };
+    expect(runFitAnalysis(rider, bike, summary, true).recommendations).toEqual([]);
+    expect(runFitAnalysis(rider, { ...bike, measurementsConfirmed: true }, summary, true).needsConfirmation).toBe(false);
   });
 });

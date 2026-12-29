@@ -165,7 +165,7 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
       {/* Main Split: Kinematic Canvas + Live Metric Gauges */}
       <div className="grid-2">
         <div className="stack-md">
-          <KinematicCanvas
+          <KinematicCanvas estimatedFeet={report.kinematics.calibration.estimatedFeet}
             frames={frames}
             bike={bike}
             bdcFrameIndex={report.kinematics.bdcFrameIndex}

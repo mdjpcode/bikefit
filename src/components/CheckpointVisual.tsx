@@ -175,7 +175,7 @@ export const CheckpointVisual: React.FC<CheckpointVisualProps> = ({
 
       {/* Bottom Telemetry Strip */}
       <text x="12" y="179" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
-        TORSO {checkpoint.torsoAngleDeg}° · HIP {checkpoint.hipClosedDeg}° · HEAD +{checkpoint.headElevationOffsetMm}mm
+        TORSO {checkpoint.torsoAngleDeg}° · HIP {checkpoint.hipClosedDeg}° · EST. HEAD +{checkpoint.headElevationOffsetMm}mm
       </text>
       {b && !compact && (
         <text x="308" y="179" textAnchor="end" fill="#38bdf8" fontSize="9" fontFamily="JetBrains Mono, monospace">

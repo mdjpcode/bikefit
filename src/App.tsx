@@ -27,6 +27,7 @@ import {
   loadRiderProfile,
   loadSelectedBikeId,
   saveBikeGarage,
+  importBundle,
   saveEnduranceSession,
   saveFitSession,
   saveRiderProfile,
@@ -84,8 +85,8 @@ export const App: React.FC = () => {
     [measured, fitRider, fitBike]
   );
   const report = useMemo(
-    () => runFitAnalysis(fitRider, fitBike, summary),
-    [fitRider, fitBike, summary]
+    () => runFitAnalysis(fitRider, fitBike, summary, !demo),
+    [fitRider, fitBike, summary, demo]
   );
 
   const navigate = (tab: TabId) => {
@@ -97,20 +98,28 @@ export const App: React.FC = () => {
   };
 
   const updatePreview = (patch: Partial<BikeConfig>) => {
-    const next = { ...fitBike, ...patch };
+    const next = { ...fitBike, ...patch, measurementsConfirmed: false };
     if (demo) setDemo({ ...demo, bike: next });
     else setPreview(next);
   };
 
   const handleUpdateBike = (patch: Partial<BikeConfig>) => {
-    const updated = bikes.map((b) => b.id === bike.id ? { ...b, ...patch } : b);
+    const updated = bikes.map((b) => b.id === bike.id ? { ...b, measurementsConfirmed: false, ...patch } : b);
     setBikes(updated);
-    setCapture(null);
+    if (Object.keys(patch).some(key => key !== 'measurementsConfirmed' && key !== 'name')) {
+      setCapture(null);
+    }
     setPreview(null);
     void saveBikeGarage(updated, bike.id).catch(() => setStorageError(true));
   };
 
   const handleUpdateRider = (next: RiderProfile) => {
+    const bodyChanged = (Object.keys(next) as (keyof RiderProfile)[]).some(key =>
+      typeof next[key] === 'number' && next[key] !== rider[key]
+    ) || next.previousWeightKg !== rider.previousWeightKg;
+    if (bodyChanged) {
+      next = { ...next, measurementsConfirmed: false };
+    }
     setRider(next);
     void saveRiderProfile(next).catch(() => setStorageError(true));
   };
@@ -137,7 +146,7 @@ export const App: React.FC = () => {
     setDemo(null);
     setPreview(null);
     setCapture({ frames: params.frames, summary: params.summary });
-    const freshReport = runFitAnalysis(rider, bike, params.summary);
+    const freshReport = runFitAnalysis(rider, bike, params.summary, true);
     const session: SavedFitSession = {
       id: `cap_${Date.now()}`,
       title: params.title,
@@ -161,8 +170,8 @@ export const App: React.FC = () => {
 
   const handleSaveEnduranceSession = async (session: EnduranceSessionSummary) => {
     if (session.isDemo) return;
+    await saveEnduranceSession(session);
     setEnduranceSessions((prev) => [session, ...prev]);
-    await saveEnduranceSession(session).catch(() => setStorageError(true));
   };
 
   const handleDeleteFitSession = async (id: string) => {
@@ -171,29 +180,19 @@ export const App: React.FC = () => {
   };
 
   const handleImportSyncBundle = async (bundle: VeloFitSyncBundle) => {
+    const message = [
+      bundle.rider ? 'Replace your rider profile.' : 'Keep your rider profile.',
+      bundle.bikes.length ? `Replace your ${bikes.length} bikes with ${bundle.bikes.length} imported bikes.` : 'Keep your garage.',
+      `Import up to ${bundle.fitSessions.length} fits and ${bundle.enduranceSessions.length} rides. Existing sessions and recordings are kept.`,
+      'Continue?',
+    ].join('\n');
+    if (!window.confirm(message)) throw new Error('Import cancelled. No changes made.');
+    await importBundle(bundle);
     if (bundle.rider || bundle.bikes.length) setCapture(null);
-    if (bundle.rider) {
-      await saveRiderProfile(bundle.rider);
-      setRider(bundle.rider);
-    }
+    if (bundle.rider) setRider(bundle.rider);
     if (bundle.bikes.length) {
-      const selected = bundle.bikes[0].id;
-      await saveBikeGarage(bundle.bikes, selected);
       setBikes(bundle.bikes);
-      setSelectedBikeId(selected);
-    }
-    // Do not overwrite a local recording with a video-free copy from another device.
-    const fitIds = new Set(savedSessions.map((s) => s.id));
-    for (const session of bundle.fitSessions) {
-      if (fitIds.has(session.id)) continue;
-      await saveFitSession(session);
-      fitIds.add(session.id);
-    }
-    const rideIds = new Set(enduranceSessions.map((s) => s.id));
-    for (const ride of bundle.enduranceSessions) {
-      if (rideIds.has(ride.id)) continue;
-      await saveEnduranceSession(ride);
-      rideIds.add(ride.id);
+      setSelectedBikeId(bundle.bikes[0].id);
     }
     setSavedSessions(await listFitSessions());
     setEnduranceSessions(await listEnduranceSessions());
@@ -257,6 +256,12 @@ export const App: React.FC = () => {
             A change could not be saved. Check browser storage and download any recordings before leaving.
           </div>
         )}
+        {(activeTab === 'lab' || activeTab === 'wrench') && report.needsConfirmation && (
+          <div className="alert alert-warn">
+            This fit uses unconfirmed estimates. Check body measurements and component specifications in Rider &amp; Garage to unlock adjustments.
+            <button className="btn" onClick={() => navigate('profile')}>Review measurements</button>
+          </div>
+        )}
         {activeTab === 'lab' && (
           <FitLabView
             key={demo?.id ?? 'personal'}
@@ -285,7 +290,7 @@ export const App: React.FC = () => {
           <EnduranceMonitorView
             bike={bike}
             sessions={enduranceSessions}
-            onSaveEnduranceSession={(s) => void handleSaveEnduranceSession(s)}
+            onSaveEnduranceSession={handleSaveEnduranceSession}
           />
         )}
 

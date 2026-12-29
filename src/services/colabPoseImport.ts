@@ -5,6 +5,7 @@ export const COLAB_NOTEBOOK_URL =
 
 export interface ColabPoseExport {
   schema: 'velofit-colab-pose-v1';
+  footLandmarks: 'estimated' | 'measured';
   model: string;
   sourceClip: string;
   fps: number;
@@ -73,6 +74,7 @@ export function parseColabPoseJson(rawText: string): ColabPoseExport {
 
   return {
     schema: 'velofit-colab-pose-v1',
+    footLandmarks: parsed.footLandmarks === 'measured' ? 'measured' : 'estimated',
     model: parsed.model || 'ViTPose (Colab GPU)',
     sourceClip: parsed.sourceClip || 'colab-clip.mp4',
     fps: typeof parsed.fps === 'number' && parsed.fps > 0 ? parsed.fps : 60,

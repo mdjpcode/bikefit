@@ -155,7 +155,12 @@ export async function deleteFitSession(sessionId: string): Promise<void> {
 
 export async function saveEnduranceSession(session: EnduranceSessionSummary): Promise<void> {
   if (isDemoRide(session)) return;
-  await txPromise(STORES.ENDURANCE_SESSIONS, 'readwrite', (s) => s.put(session));
+  await enqueueDraft(async () => {
+    await transaction([STORES.STATE, STORES.ENDURANCE_SESSIONS], 'readwrite', tx => {
+      tx.objectStore(STORES.STATE).delete(draftKey);
+      return tx.objectStore(STORES.ENDURANCE_SESSIONS).put(session);
+    });
+  });
 }
 
 export async function listEnduranceSessions(): Promise<EnduranceSessionSummary[]> {
@@ -187,4 +192,60 @@ export function downloadBlobLocally(blob: Blob, filename: string): void {
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export async function importBundle(bundle: import('./syncBundle').VeloFitSyncBundle) {
+  await transaction([STORES.STATE, STORES.FIT_SESSIONS, STORES.ENDURANCE_SESSIONS], 'readwrite', tx => {
+    const state = tx.objectStore(STORES.STATE);
+    if (bundle.rider && !isDemoRider(bundle.rider)) state.put(bundle.rider, 'rider_profile');
+    const bikes = bundle.bikes.filter(b => !isDemoBike(b));
+    if (bikes.length) {
+      state.put(bikes, 'bike_garage');
+      state.put(bikes[0].id, 'selected_bike_id');
+    }
+    // Check keys inside this transaction so another tab cannot race an import.
+    function append(storeName: string, rows: { id: string }[]) {
+      const store = tx.objectStore(storeName);
+      const keys = store.getAllKeys();
+      keys.onsuccess = () => {
+        const seen = new Set(keys.result);
+        for (const row of rows) {
+          if (seen.has(row.id)) continue;
+          store.add(row);
+          seen.add(row.id);
+        }
+      };
+      return keys;
+    }
+    append(STORES.FIT_SESSIONS, bundle.fitSessions.filter(s => !s.isDemo));
+    return append(STORES.ENDURANCE_SESSIONS, bundle.enduranceSessions.filter(s => !isDemoRide(s)));
+  });
+}
+
+export interface MonitorDraft {
+  session: EnduranceSessionSummary;
+  facing: 'left' | 'right';
+}
+
+const draftKey = 'camera_monitor_draft';
+// Serialize saves with navigation and recovery, including the last unmount flush.
+let pendingDraft = Promise.resolve();
+function enqueueDraft(operation: () => Promise<void>) {
+  const result = pendingDraft.then(operation);
+  pendingDraft = result.catch(() => {});
+  return result;
+}
+
+export async function loadMonitorDraft(): Promise<MonitorDraft | undefined> {
+  await pendingDraft;
+  return txPromise(STORES.STATE, 'readonly', store => store.get(draftKey));
+}
+
+export function writeMonitorDraft(draft?: MonitorDraft) {
+  return enqueueDraft(async () => {
+    if (!draft) await txPromise(STORES.STATE, 'readwrite', store => store.delete(draftKey));
+    else if (!isDemoRide(draft.session)) {
+      await txPromise(STORES.STATE, 'readwrite', store => store.put(draft, draftKey));
+    }
+  });
 }

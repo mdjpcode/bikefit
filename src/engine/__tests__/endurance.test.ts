@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildDemoIronmanEnduranceSession, simulateEnduranceSample } from '../../demo/endurance';
-import { summarizeEnduranceSamples } from '../endurance';
+import { chartSamples, summarizeEnduranceSamples } from '../endurance';
 
 describe('Endurance readings', () => {
   it('marks the example ride and matches its advertised duration', () => {
@@ -32,4 +32,13 @@ describe('Endurance readings', () => {
     });
     expect(session.checkpoints).toEqual([]);
   });
+});
+
+it('bounds the six-hour timeline without truncating exports', () => {
+  const samples = Array.from({ length: 21600 }, (_, i) => simulateEnduranceSample(i / 60, 360));
+  const chart = chartSamples(samples);
+  expect(chart).toHaveLength(740);
+  expect(chart[0]).toBe(samples[0]);
+  expect(chart.at(-1)).toBe(samples.at(-1));
+  expect(samples).toHaveLength(21600);
 });
