@@ -60,7 +60,7 @@ export function MeasurementFields({ rider, bike, onUpdateRider, onUpdateBike }: 
   onUpdateBike: (patch: Partial<BikeConfig>) => void;
 }) {
   const confirmed = rider.measurementsConfirmed && bike.measurementsConfirmed;
-  return <details className="card">
+  return <details className="card" id="measurements">
     <summary style={{ cursor: 'pointer' }}><strong>Body measurements &amp; component specifications</strong>
       {' · '}{confirmed ? 'Confirmed' : 'Estimates until confirmed'}</summary>
     <p>Check these values against your measurements and manufacturer specifications. Height and inseam do not update limb lengths. Review crank, saddle and cockpit settings in Fit Lab.</p>

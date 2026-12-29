@@ -12,6 +12,7 @@ import {
 import type { BikeConfig, FitAnalysisReport } from '../engine/types';
 
 interface WrenchGuideViewProps {
+  onReview: () => void;
   bike: BikeConfig;
   report: FitAnalysisReport;
   source: 'Demo' | 'Capture' | 'Simulation';
@@ -64,17 +65,16 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
   bike,
   report,
   source,
+  onReview,
   onApplySimulatedPatch,
 }) => {
   return (
     <div className="stack-md">
       <div className="page-header">
         <div>
-          <h1>Adjustment Playbook, Benefits &amp; Wrench Guide</h1>
+          <h1>Adjustments</h1>
           <p>
-            <strong>{source} · {bike.name}</strong>. Make one
-            change at a time, compensate for coupled geometry drift, and verify with a fresh 15-second
-            clip before advancing.
+            <strong>{source} · {bike.name}</strong>. Make one change at a time and check it with a new 15-second clip.
           </p>
         </div>
         <span
@@ -91,6 +91,12 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
         </span>
       </div>
 
+      {report.needsConfirmation && (
+        <div className="alert alert-warn review-alert">
+          <div>These estimates are unconfirmed. Check your measurements and bike components to unlock adjustments.</div>
+          <button className="btn" onClick={onReview}>Review measurements</button>
+        </div>
+      )}
       {source === 'Capture' && report.kinematics.calibration.warnings.map((warning) => (
         <div className="alert alert-warn" key={warning}>{warning}</div>
       ))}

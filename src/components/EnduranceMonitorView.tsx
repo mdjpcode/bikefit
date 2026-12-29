@@ -402,11 +402,9 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
     <>
       <div className="page-header">
         <div>
-          <h1>6-Hour Ironman &amp; 70.3 Endurance Position Monitor</h1>
+          <h1>Endurance monitor</h1>
           <p>
-            Track how long you hold aero position over 3–6 hour indoor trainer rides without storing
-            gigabytes of video. Samples posture telemetry at 1 Hz with Screen Wake Lock and an OLED
-            battery-saver HUD for your Samsung S21.
+            Monitor aero position once a second for up to six hours. Save readings and checkpoint photos without recording video.
           </p>
         </div>
         <div className="row-wrap">
@@ -420,10 +418,10 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
           </button>
           {mode === 'idle' ? (
             <>
-              <button type="button" className="btn btn-primary" onClick={startAcceleratedSimulator}>
+              <button type="button" className="btn" onClick={startAcceleratedSimulator}>
                 <Play size={15} /> Run Demo Simulator
               </button>
-              <select className="select" aria-label="Rider direction" value={facing}
+              <select className="select" style={{ width: 'auto' }} aria-label="Rider direction" value={facing}
                 onChange={e => setFacing(e.target.value as typeof facing)}>
                 <option value="right">Rider faces right</option>
                 <option value="left">Rider faces left</option>
@@ -442,9 +440,9 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
                   finally { setBusy(false); }
                 }}>Discard draft</button>
               </>}
-              <button type="button" className="btn btn-dark" onClick={startRealCameraTelemetry}
+              <button type="button" className="btn btn-primary" onClick={startRealCameraTelemetry}
                 disabled={busy || (!!draft && (draft.session.bikeId !== bike.id || draft.session.discipline !== bike.discipline))}>
-                <Timer size={15} /> {draft ? 'Resume ride' : 'Start Live S21 Monitor'}
+                <Timer size={15} /> {draft ? 'Resume ride' : 'Start live monitor'}
               </button>
             </>
           ) : (
@@ -540,9 +538,11 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
     return (
       <div className="stack-md">
         {controls}
-        <div className="card" role="status">
+        <div className="card ride-empty" role="status">
+          <Activity size={32}/>
+          <h2>{draft ? 'Ride paused' : mode === 'idle' ? 'Ready for your ride' : 'Finding your position'}</h2>
           {mode === 'idle'
-            ? `Start a live monitor with ${bike.name} or explore a demo ride.`
+            ? draft ? 'Resume your camera ride or save the readings collected so far.' : `Start a live monitor with ${bike.name} or explore a demo ride.`
             : 'Waiting for the first tracked sample…'}
         </div>
       </div>

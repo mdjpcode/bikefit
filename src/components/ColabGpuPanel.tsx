@@ -51,7 +51,7 @@ export const ColabGpuPanel: React.FC<ColabGpuPanelProps> = ({
       )
     );
     setStatusMsg(
-      `Loaded ${colabData.frames.length} ViTPose GPU frames (${colabData.fps} fps, ${colabData.model}) from ${sourceLabel}. Opening Wrench Playbook…`
+      `Loaded ${colabData.frames.length} ViTPose GPU frames (${colabData.fps} fps, ${colabData.model}) from ${sourceLabel}. Opening Adjustments…`
     );
     onColabPoseLoaded({
       ...capture,

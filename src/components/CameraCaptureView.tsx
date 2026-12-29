@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
-  CheckCircle2,
   CloudUpload,
   Download,
   Film,
@@ -393,7 +392,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
     <div className="stack-md">
       <div className="page-header">
         <div>
-          <h1>Camera Capture &amp; Short-Clip Recorder</h1>
+          <h1>Camera capture</h1>
           <p>
             Recording for <strong>{bike.name}</strong> with {bike.crankLengthMm} mm cranks.
             Check your measurements in Rider &amp; Garage and Fit Lab before filming or importing a clip.
@@ -407,7 +406,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
           >
             <FlipHorizontal size={15} /> Rider Facing: {facing === 'right' ? 'Right →' : '← Left'}
           </button>
-          <label className="btn btn-dark" style={{ cursor: 'pointer' }}>
+          <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
             <Upload size={15} /> Analyze Video File
             <input
               type="file"
@@ -431,7 +430,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
         {/* Live Camera Viewfinder */}
         <div className="stack-md">
           <div className="viewfinder-frame">
-            <div style={{ position: 'relative', aspectRatio: '16 / 9', background: '#0f1318' }}>
+            <div className={cameraActive ? undefined : "motion-stage camera-ready"} style={{ position: 'relative', aspectRatio: '16 / 9' }}>
               <video
                 ref={videoRef}
                 playsInline
@@ -465,10 +464,10 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
                 >
                   <Camera size={38} />
                   <div style={{ fontWeight: 700, fontSize: 16 }}>
-                    Ready for Samsung S21 Rear Camera (1080p / 60 fps)
+                    Set up your side view
                   </div>
                   <div style={{ fontSize: 13, maxWidth: 420, color: '#94a3b8' }}>
-                    Mount phone on tripod 2.5–4.0 m perpendicular to the indoor trainer, leveled at saddle height.
+                    Place your camera at saddle height, 2.5–4 m from the bike. Keep the whole rider in view.
                   </div>
                   <button type="button" className="btn btn-primary" onClick={startCamera}>
                     <Camera size={15} /> Enable Rear Camera
@@ -594,9 +593,9 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
         <div className="card">
           <div className="card-header">
             <div>
-              <h2 className="card-title">Optical Accuracy Gate Checklist</h2>
+              <h2 className="card-title">Camera setup checklist</h2>
               <p className="card-subtitle">
-                Prevents 2D parallax magnification (+4.2% to +8.7%), camera yaw skew, and 30 fps phase miss.
+                Check each step before recording for more reliable angles.
               </p>
             </div>
           </div>
@@ -604,48 +603,35 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
           <div className="stack-sm">
             {[
               {
-                title: '1. Level Bike on Indoor Trainer',
-                detail:
-                  'Place a front-wheel riser block matching rear trainer axle height so torso & saddle angles reference true horizontal.',
+                title: 'Level your bike',
+                detail: 'Use a riser block if needed to align the front and rear axles.',
               },
               {
-                title: '2. Perpendicular Tripod at 2.5–4.0 m',
-                detail:
-                  'Use the main 1× lens (never ultra-wide), leveled 70–100 cm high. Clips with pedal-circle aspect ratio <0.985 (>10° yaw) are auto-flagged.',
+                title: 'Square the camera',
+                detail: 'Use the main 1× lens. Aim directly at the side of the bike and keep your phone level.',
               },
               {
-                title: '3. Crank-Length Scale Calibration',
-                detail: `Scale calibrates from your ${bike.crankLengthMm} mm crank circle (co-planar with your near leg) rather than wheelbase.`,
+                title: 'Check crank length',
+                detail: `The app uses your ${bike.crankLengthMm} mm crank to estimate distances. Correct this in Fit Lab if needed.`,
               },
               {
-                title: '4. ≥60 fps (120 fps Preferred) + Fitted Kit',
-                detail:
-                  'At 90 rpm, 60 fps halves phase error to 9°/frame. Wear fitted cycling kit (or tucked commuter top) under even front lighting.',
+                title: 'Check lighting and frame rate',
+                detail: 'Use even lighting and fitted clothing. Aim for 60 fps or higher to capture fast movements.',
               },
               {
-                title: '5. Warm Up 5–10 min at Discipline Workload',
-                detail:
-                  'Film at 70–85% MAP for TTT, steady tempo for Road, or normal cruising load with actual shoes/pedals for Gravel Commuter.',
+                title: 'Warm up for 5–10 minutes',
+                detail: 'Ride at your usual effort with the shoes and pedals you want to assess.',
               },
             ].map((item) => (
-              <div
-                key={item.title}
-                style={{
-                  display: 'flex',
-                  gap: 10,
-                  padding: '9px 11px',
-                  borderRadius: 8,
-                  background: 'var(--bg-subtle)',
-                }}
-              >
-                <CheckCircle2 size={17} color="var(--status-optimal)" style={{ flexShrink: 0, marginTop: 2 }} />
+              <label className="setup-step" key={item.title}>
+                <input type="checkbox" />
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 13 }}>{item.title}</div>
                   <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 2 }}>
                     {item.detail}
                   </div>
                 </div>
-              </div>
+              </label>
             ))}
           </div>
         </div>
