@@ -16,6 +16,7 @@ import {
   uploadClipToColabInbox,
   type DriveSyncFileItem,
 } from '../services/googleDrive';
+import { Modal } from './Modal';
 
 interface ColabGpuPanelProps {
   bike: BikeConfig;
@@ -138,11 +139,12 @@ export const ColabGpuPanel: React.FC<ColabGpuPanelProps> = ({
             <Cpu size={16} /> Studio-Grade GPU Pose Pipeline (Free Google Colab + ViTPose)
           </h2>
           <p className="card-subtitle">
-            For hidden TTT arm-cup elbows, dark kit, commuter clothing, or 120 fps S21 clips: run
-            ViTPose on a free Colab T4 GPU and import the exact tracks straight into the 5-layer engine.
+            For hidden TTT arm-cup elbows, dark kit, commuter clothing, or 120 fps smartphone clips:
+            run ViTPose on a free Colab T4 GPU and import the exact tracks straight into the 5-layer
+            engine.
           </p>
         </div>
-        <span className="badge badge-optimal mono">£0 Free T4 GPU</span>
+        <span className="badge badge-optimal mono">Free T4 GPU</span>
       </div>
 
       <div className="grid-3" style={{ marginBottom: 14 }}>
@@ -193,7 +195,7 @@ export const ColabGpuPanel: React.FC<ColabGpuPanelProps> = ({
                 type="file"
                 accept=".json,.velofit-pose.json,application/json"
                 onChange={(e) => void handleLocalJsonImport(e)}
-                style={{ display: 'none' }}
+                className="sr-only"
               />
             </label>
             <button
@@ -252,41 +254,41 @@ export const ColabGpuPanel: React.FC<ColabGpuPanelProps> = ({
         </div>
       )}
 
-      {showInboxConfirm && recordedBlob && (
-        <div className="modal-backdrop">
-          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="colab-inbox-title">
-            <h3 id="colab-inbox-title" style={{ margin: '0 0 8px' }}>
-              Upload Clip to Google Drive Colab Inbox?
-            </h3>
-            <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
-              <strong>Action:</strong> Upload 1 video clip (
-              {(recordedBlob.size / (1024 * 1024)).toFixed(1)} MB) into{' '}
-              <code>My Drive/VeloFit/inbox</code> so the Colab ViTPose notebook automatically
-              processes it on Run All.
-            </p>
-            {!isDriveExportConfigured() && (
-              <div className="alert alert-warn" style={{ marginBottom: 14, fontSize: 12.5 }}>
-                <div>
-                  Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> for 1-click Drive
-                  inbox upload, or open Colab and upload your clip directly inside Step 3.
-                </div>
-              </div>
-            )}
-            <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => setShowInboxConfirm(false)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => void handleConfirmSendInbox()}
-              >
-                Confirm Upload
-              </button>
+      <Modal
+        open={showInboxConfirm && Boolean(recordedBlob)}
+        onClose={() => setShowInboxConfirm(false)}
+        ariaLabelledBy="colab-inbox-title"
+      >
+        <h3 id="colab-inbox-title" style={{ margin: '0 0 8px' }}>
+          Upload Clip to Google Drive Colab Inbox?
+        </h3>
+        <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
+          <strong>Action:</strong> Upload 1 video clip (
+          {recordedBlob ? (recordedBlob.size / (1024 * 1024)).toFixed(1) : '0.0'} MB) into{' '}
+          <code>My Drive/VeloFit/inbox</code> so the Colab ViTPose notebook automatically processes
+          it on Run All.
+        </p>
+        {!isDriveExportConfigured() && (
+          <div className="alert alert-warn" style={{ marginBottom: 14, fontSize: 12.5 }}>
+            <div>
+              Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> for 1-click Drive inbox
+              upload, or open Colab and upload your clip directly inside Step 3.
             </div>
           </div>
+        )}
+        <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn" onClick={() => setShowInboxConfirm(false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void handleConfirmSendInbox()}
+          >
+            Confirm Upload
+          </button>
         </div>
-      )}
+      </Modal>
     </div>
   );
 };

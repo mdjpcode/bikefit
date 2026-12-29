@@ -181,7 +181,7 @@ export function MeasurementFields({
             value={bike.crankLengthMm}
             onChange={(e) => onUpdateBike({ crankLengthMm: Number(e.target.value) })}
           >
-            {[155, 160, 165, 167.5, 170, 172.5, 175].map((len) => (
+            {[155, 160, 162.5, 165, 167.5, 170, 172.5, 175].map((len) => (
               <option key={len} value={len}>
                 {len} mm
               </option>

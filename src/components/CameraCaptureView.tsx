@@ -24,6 +24,7 @@ import {
 import { downloadBlobLocally } from '../services/storage';
 import { isDriveExportConfigured, uploadFileToGoogleDrive } from '../services/googleDrive';
 import { ColabGpuPanel } from './ColabGpuPanel';
+import { Modal } from './Modal';
 
 interface CameraCaptureViewProps {
   bike: BikeConfig;
@@ -523,7 +524,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
                         accept="video/*"
                         disabled={isRecording}
                         onChange={handleVideoFileUpload}
-                        style={{ display: 'none' }}
+                        className="sr-only"
                       />
                     </label>
                   </div>
@@ -709,45 +710,36 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
         </div>
       </details>
 
-      {showDriveModal && recordedBlob && (
-        <div className="modal-backdrop">
-          <div
-            className="modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="drive-modal-title"
-          >
-            <h3 id="drive-modal-title" style={{ margin: '0 0 8px' }}>
-              Upload Video Clip to Google Drive?
-            </h3>
-            <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
-              <strong>Action:</strong> Upload 1 recorded cycling clip (
-              {(recordedBlob.size / (1024 * 1024)).toFixed(1)} MB) to your Google Drive using
-              app-created file access only.
-            </p>
-            {!isDriveExportConfigured() && (
-              <div className="alert alert-warn" style={{ marginBottom: 14, fontSize: 12.5 }}>
-                <div>
-                  Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> to enable direct Drive
-                  uploads, or click <strong>Download clip</strong> to save the file locally.
-                </div>
-              </div>
-            )}
-            <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => setShowDriveModal(false)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleConfirmDriveUpload}
-              >
-                Confirm Upload
-              </button>
+      <Modal
+        open={showDriveModal && Boolean(recordedBlob)}
+        onClose={() => setShowDriveModal(false)}
+        ariaLabelledBy="drive-modal-title"
+      >
+        <h3 id="drive-modal-title" style={{ margin: '0 0 8px' }}>
+          Upload Video Clip to Google Drive?
+        </h3>
+        <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
+          <strong>Action:</strong> Upload 1 recorded cycling clip (
+          {recordedBlob ? (recordedBlob.size / (1024 * 1024)).toFixed(1) : '0.0'} MB) to your
+          Google Drive using app-created file access only.
+        </p>
+        {!isDriveExportConfigured() && (
+          <div className="alert alert-warn" style={{ marginBottom: 14, fontSize: 12.5 }}>
+            <div>
+              Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> to enable direct Drive
+              uploads, or click <strong>Download clip</strong> to save the file locally.
             </div>
           </div>
+        )}
+        <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn" onClick={() => setShowDriveModal(false)}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" onClick={handleConfirmDriveUpload}>
+            Confirm Upload
+          </button>
         </div>
-      )}
+      </Modal>
     </div>
   );
 };

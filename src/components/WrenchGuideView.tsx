@@ -195,7 +195,14 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
                   >
                     WHAT THIS IMPROVES
                   </div>
-                  <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: '#0c4a2d' }}>
+                  <ul
+                    style={{
+                      margin: 0,
+                      paddingLeft: 18,
+                      fontSize: 13,
+                      color: 'var(--md-sys-color-on-tertiary-container)',
+                    }}
+                  >
                     {rec.expectedBenefits.map((b) => (
                       <li key={b} style={{ marginBottom: 4 }}>
                         {b}
@@ -221,7 +228,14 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
                   >
                     WATCH OUT FOR
                   </div>
-                  <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: '#6b4005' }}>
+                  <ul
+                    style={{
+                      margin: 0,
+                      paddingLeft: 18,
+                      fontSize: 13,
+                      color: 'var(--md-sys-color-on-warning-container)',
+                    }}
+                  >
                     {rec.tradeOffs.map((t) => (
                       <li key={t} style={{ marginBottom: 4 }}>
                         {t}
@@ -285,7 +299,7 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
                         border: '1px solid var(--border-subtle)',
                         borderRadius: 10,
                         padding: '11px 13px',
-                        background: '#fafaf7',
+                        background: 'var(--md-sys-color-surface-container-low)',
                       }}
                     >
                       <div style={{ fontWeight: 700, fontSize: 13.5 }}>
@@ -311,7 +325,7 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
                         style={{
                           marginTop: 6,
                           fontSize: 12,
-                          color: '#7c1b16',
+                          color: 'var(--md-sys-color-on-error-container)',
                           display: 'flex',
                           gap: 6,
                           alignItems: 'flex-start',

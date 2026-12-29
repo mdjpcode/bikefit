@@ -37,6 +37,7 @@ import {
 } from '../services/storage';
 import { isDriveExportConfigured, uploadFileToGoogleDrive } from '../services/googleDrive';
 import { CheckpointVisual } from './CheckpointVisual';
+import { Modal } from './Modal';
 
 interface EnduranceMonitorViewProps {
   bike: BikeConfig;
@@ -602,7 +603,9 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
                 ? 'Screen Wake Lock active'
                 : 'Screen stays awake automatically while monitoring'}
             </span>
-            {activeSession && <span className="mono">· {telemetryKb} KB footprint</span>}
+            {activeSession && (
+              <span className="badge badge-neutral mono">{telemetryKb} KB footprint</span>
+            )}
           </div>
           <div className="row-wrap">
             {mode === 'idle' && (
@@ -705,34 +708,24 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
           </div>
           <div className="grid-4">
             <div>
-              <div className="kpi-label" style={{ color: '#8895a7' }}>
-                Elapsed
-              </div>
-              <div className="kpi-value mono" style={{ fontSize: 28 }}>
-                {formatDuration(activeSession.actualDurationSec)}
-              </div>
+              <div className="kpi-label">Elapsed</div>
+              <div className="kpi-value mono">{formatDuration(activeSession.actualDurationSec)}</div>
             </div>
             <div>
-              <div className="kpi-label" style={{ color: '#8895a7' }}>
-                Time in Aero
-              </div>
-              <div className="kpi-value mono" style={{ fontSize: 28, color: '#34d399' }}>
+              <div className="kpi-label">Time in Aero</div>
+              <div className="kpi-value mono" style={{ color: '#34d399' }}>
                 {activeSession.inPositionPercent}%
               </div>
             </div>
             <div>
-              <div className="kpi-label" style={{ color: '#8895a7' }}>
-                Live Torso
-              </div>
-              <div className="kpi-value mono" style={{ fontSize: 28 }}>
+              <div className="kpi-label">Live Torso</div>
+              <div className="kpi-value mono">
                 {latestSample ? `${latestSample.torsoAngleDeg}°` : '—'}
               </div>
             </div>
             <div>
-              <div className="kpi-label" style={{ color: '#8895a7' }}>
-                Sit-Ups
-              </div>
-              <div className="kpi-value mono" style={{ fontSize: 28, color: '#fbbf24' }}>
+              <div className="kpi-label">Sit-Ups</div>
+              <div className="kpi-value mono" style={{ color: '#fbbf24' }}>
                 {activeSession.sitUpCount}
               </div>
             </div>
@@ -776,11 +769,11 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
 
       {/* Posture Timeline & Torso Drift Chart */}
       <div className="card">
-        <div className="card-header">
+        <div className="card-header" style={{ flexWrap: 'wrap' }}>
           <div>
             <h2 className="card-title">Aero Hold &amp; Torso Drift Timeline</h2>
             <p className="card-subtitle">
-              Green = target aero · Amber = gradual drift · Red = sitting up on base-bar
+              Green = target window · Amber = gradual drift · Red = sitting up
             </p>
           </div>
           <div className="row-wrap">
@@ -814,7 +807,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
             borderRadius: 6,
             overflow: 'hidden',
             background: 'var(--bg-subtle)',
-            marginBottom: 14,
+            marginBottom: 12,
           }}
           aria-label="Timeline of aero posture state across ride duration"
         >
@@ -837,59 +830,112 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
           })}
         </div>
 
-        <svg
-          viewBox="0 0 800 175"
-          style={{
-            width: '100%',
-            height: 'auto',
-            display: 'block',
-            background: '#fafaf7',
-            borderRadius: 8,
-            border: '1px solid var(--border-subtle)',
-          }}
-          role="img"
-          aria-label="Torso angle drift over ride duration"
-        >
-          <rect x="44" y={150 - 20 * 3} width="740" height={10 * 3} fill="rgba(13, 138, 82, 0.13)" />
-          <rect x="598" y="8" width="184" height="19" rx="4" fill="#e6f5ee" />
-          <text
-            x="606"
-            y="21"
-            fontSize="10"
-            fontWeight="600"
-            fill="#0d8a52"
-            fontFamily="Inter, sans-serif"
-          >
-            TARGET AERO BAND: 10°–20°
-          </text>
+        {(() => {
+          const isTT = activeSession.discipline === 'ttt';
+          const bandMin = isTT ? 10 : 32;
+          const bandMax = isTT ? 20 : 46;
+          const axisMin = isTT ? 0 : 20;
+          const axisMax = isTT ? 45 : 65;
+          const ticks = isTT ? [10, 20, 30, 40] : [25, 35, 45, 55];
+          const toY = (deg: number) =>
+            154 - ((Math.max(axisMin, Math.min(axisMax, deg)) - axisMin) / (axisMax - axisMin)) * 138;
+          const totalSec = activeSession.actualDurationSec || 1;
+          const xTicks = [0, 0.25, 0.5, 0.75, 1];
 
-          {[10, 20, 30, 40].map((deg) => {
-            const y = 150 - deg * 3;
-            return (
-              <g key={deg}>
-                <line x1="44" y1={y} x2="784" y2={y} stroke="#e2e2da" strokeWidth="1" />
-                <text x="8" y={y + 4} fontSize="10.5" fill="#707887" fontFamily="Inter, sans-serif">
-                  {deg}°
-                </text>
-              </g>
-            );
-          })}
+          return (
+            <>
+              <div
+                className="row-wrap"
+                style={{ justifyContent: 'space-between', marginBottom: 8, fontSize: 12 }}
+              >
+                <span style={{ color: 'var(--ink-secondary)' }}>Torso angle over ride duration</span>
+                <span className="badge badge-optimal mono">
+                  Target band: {bandMin}°–{bandMax}°
+                </span>
+              </div>
+              <svg
+                viewBox="0 0 800 186"
+                style={{
+                  width: '100%',
+                  height: 'auto',
+                  display: 'block',
+                  background: 'var(--md-sys-color-surface-container-low)',
+                  borderRadius: 10,
+                  border: '1px solid var(--md-sys-color-outline-variant)',
+                }}
+                role="img"
+                aria-label="Torso angle drift over ride duration"
+              >
+                <rect
+                  x="44"
+                  y={toY(bandMax)}
+                  width="740"
+                  height={Math.max(4, toY(bandMin) - toY(bandMax))}
+                  fill="rgba(0, 107, 84, 0.14)"
+                />
 
-          {activeSession.samples.length > 1 && (
-            <polyline
-              fill="none"
-              stroke="#141619"
-              strokeWidth="2"
-              points={chart
-                .map((s, i) => {
-                  const x = 44 + (i / (chart.length - 1)) * 740;
-                  const y = Math.max(12, Math.min(155, 150 - s.torsoAngleDeg * 3));
-                  return `${x.toFixed(1)},${y.toFixed(1)}`;
-                })
-                .join(' ')}
-            />
-          )}
-        </svg>
+                {ticks.map((deg) => {
+                  const y = toY(deg);
+                  return (
+                    <g key={deg}>
+                      <line
+                        x1="44"
+                        y1={y}
+                        x2="784"
+                        y2={y}
+                        stroke="#c4c6d0"
+                        strokeOpacity="0.55"
+                        strokeWidth="1"
+                      />
+                      <text
+                        x="8"
+                        y={y + 4}
+                        fontSize="11"
+                        fill="#44474f"
+                        fontFamily="Inter, system-ui, sans-serif"
+                      >
+                        {deg}°
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {xTicks.map((frac) => {
+                  const x = 44 + frac * 740;
+                  const anchor = frac === 0 ? 'start' : frac === 1 ? 'end' : 'middle';
+                  return (
+                    <text
+                      key={frac}
+                      x={x}
+                      y="176"
+                      textAnchor={anchor}
+                      fontSize="11"
+                      fill="#44474f"
+                      fontFamily="Inter, system-ui, sans-serif"
+                    >
+                      {formatShortLabel(Math.round(totalSec * frac))}
+                    </text>
+                  );
+                })}
+
+                {activeSession.samples.length > 1 && (
+                  <polyline
+                    fill="none"
+                    stroke="#191b23"
+                    strokeWidth="2.2"
+                    points={chart
+                      .map((s, i) => {
+                        const x = 44 + (i / Math.max(1, chart.length - 1)) * 740;
+                        const y = toY(s.torsoAngleDeg);
+                        return `${x.toFixed(1)},${y.toFixed(1)}`;
+                      })
+                      .join(' ')}
+                  />
+                )}
+              </svg>
+            </>
+          );
+        })()}
 
         {driveFeedback && (
           <div className="alert alert-info" style={{ marginTop: 12 }}>
@@ -979,6 +1025,38 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
               </div>
             </div>
 
+            <div className="grid-2 grid-2-equal" style={{ gap: 10 }}>
+              <label className="field-group">
+                <span className="field-label">Baseline checkpoint</span>
+                <select
+                  className="select"
+                  value={baselineCp.id}
+                  onChange={(e) => setBaselineCpId(e.target.value)}
+                >
+                  {checkpoints.map((cp) => (
+                    <option key={cp.id} value={cp.id}>
+                      {cp.label} — Torso {cp.torsoAngleDeg}°
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="field-group">
+                <span className="field-label">Comparison checkpoint</span>
+                <select
+                  className="select"
+                  value={compareCp.id}
+                  onChange={(e) => setCompareCpId(e.target.value)}
+                >
+                  {checkpoints.map((cp) => (
+                    <option key={cp.id} value={cp.id}>
+                      {cp.label} — Torso {cp.torsoAngleDeg}°
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
             <div>
               <div
                 style={{
@@ -988,8 +1066,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
                   marginBottom: 8,
                 }}
               >
-                Click any checkpoint to compare against {baselineCp.label} (double-click to set a
-                new baseline):
+                Or tap any checkpoint card below to compare against {baselineCp.label}:
               </div>
               <div
                 style={{
@@ -1012,7 +1089,6 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
                       key={cp.id}
                       type="button"
                       onClick={() => setCompareCpId(cp.id)}
-                      onDoubleClick={() => setBaselineCpId(cp.id)}
                       style={{
                         textAlign: 'left',
                         padding: '8px 10px',
@@ -1068,7 +1144,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
         )}
       </div>
 
-      {/* Hour-by-Hour Table */}
+      {/* Hour-by-Hour Table (Desktop) & Cards (Mobile) */}
       <div className="card">
         <div className="card-header">
           <div>
@@ -1079,7 +1155,7 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
             </p>
           </div>
         </div>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="durability-table-desktop" style={{ overflowX: 'auto' }}>
           <table className="data-table">
             <thead>
               <tr>
@@ -1123,46 +1199,79 @@ export const EnduranceMonitorView: React.FC<EnduranceMonitorViewProps> = ({
             </tbody>
           </table>
         </div>
-      </div>
 
-      {showDriveModal && !activeSession.isDemo && (
-        <div className="modal-backdrop">
-          <div
-            className="modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="endurance-drive-title"
-          >
-            <h3 id="endurance-drive-title" style={{ margin: '0 0 8px' }}>
-              Save Long Ride Telemetry to Google Drive?
-            </h3>
-            <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
-              <strong>Action:</strong> Upload 1 JSON endurance report (
-              <strong>{activeSession.title}</strong>, {telemetryKb} KB) to your Google Drive.
-            </p>
-            {!isDriveExportConfigured() && (
-              <div className="alert alert-warn" style={{ marginBottom: 14, fontSize: 12.5 }}>
+        <div className="durability-cards-mobile">
+          {activeSession.hourlyBreakdown.map((row) => (
+            <div key={row.hourIndex} className="durability-card">
+              <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                <strong style={{ fontSize: 14 }}>{row.label}</strong>
+                <span
+                  className={`badge mono ${
+                    row.inPositionPercent >= 85
+                      ? 'badge-optimal'
+                      : row.inPositionPercent >= 65
+                        ? 'badge-warn'
+                        : 'badge-danger'
+                  }`}
+                >
+                  {row.inPositionPercent}% in aero
+                </span>
+              </div>
+              <div className="durability-card-metrics mono">
                 <div>
-                  Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> for direct Drive
-                  export, or use <strong>Export CSV</strong> to save locally right now.
+                  <span>Mean Torso</span>
+                  <strong>{row.meanTorsoDeg}°</strong>
+                </div>
+                <div>
+                  <span>Closed Hip</span>
+                  <strong>{row.meanHipClosedDeg}°</strong>
+                </div>
+                <div>
+                  <span>Sit-Ups</span>
+                  <strong>{row.sitUpCount}</strong>
                 </div>
               </div>
-            )}
-            <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => setShowDriveModal(false)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleConfirmDriveUpload}
-              >
-                Confirm Upload
-              </button>
+              <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                {row.inPositionPercent >= 85
+                  ? 'Strong sustainable aero hold.'
+                  : row.inPositionPercent >= 65
+                    ? 'Mild late-ride drift — check shoulder shrug & hydration.'
+                    : 'High sit-up rate — test +5–10 mm pad stack or build aero endurance.'}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <Modal
+        open={showDriveModal && !activeSession.isDemo}
+        onClose={() => setShowDriveModal(false)}
+        ariaLabelledBy="endurance-drive-title"
+      >
+        <h3 id="endurance-drive-title" style={{ margin: '0 0 8px' }}>
+          Save Long Ride Telemetry to Google Drive?
+        </h3>
+        <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
+          <strong>Action:</strong> Upload 1 JSON endurance report (
+          <strong>{activeSession.title}</strong>, {telemetryKb} KB) to your Google Drive.
+        </p>
+        {!isDriveExportConfigured() && (
+          <div className="alert alert-warn" style={{ marginBottom: 14, fontSize: 12.5 }}>
+            <div>
+              Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> for direct Drive export,
+              or use <strong>Export CSV</strong> to save locally right now.
             </div>
           </div>
+        )}
+        <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn" onClick={() => setShowDriveModal(false)}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" onClick={handleConfirmDriveUpload}>
+            Confirm Upload
+          </button>
         </div>
-      )}
+      </Modal>
     </div>
   );
 };

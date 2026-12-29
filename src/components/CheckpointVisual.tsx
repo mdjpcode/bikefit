@@ -30,10 +30,10 @@ function buildSkeletonCoords(cp: EnduranceCheckpointSnapshot) {
   const wristX = isUpright ? padX + 18 : elbowX + 36 * Math.cos(extRad);
   const wristY = isUpright ? padY + 2 : elbowY - 36 * Math.sin(extRad);
 
-  // Head position reflects cervical lift offset (headElevationOffsetMm)
+  // Head position reflects cervical lift offset (headElevationOffsetMm), clamped inside viewport
   const headLiftPx = Math.min(24, cp.headElevationOffsetMm * 0.22);
   const headX = shX + (isUpright ? 12 : 20);
-  const headY = shY - (isUpright ? 16 : 9) - headLiftPx * 0.45;
+  const headY = Math.max(32, shY - (isUpright ? 16 : 9) - headLiftPx * 0.45);
 
   // Pedal at BDC for consistent posture reference
   const kneeX = 134;
@@ -158,30 +158,30 @@ export const CheckpointVisual: React.FC<CheckpointVisualProps> = ({
       ))}
 
       {/* Top HUD Stamp */}
-      <text x="12" y="18" fill="#f8fafc" fontSize={compact ? '10.5' : '11.5'} fontWeight="700" fontFamily="JetBrains Mono, monospace">
+      <text x="12" y="16" fill="#f8fafc" fontSize={compact ? '10.5' : '11.5'} fontWeight="700" fontFamily="Inter, system-ui, sans-serif">
         {checkpoint.label}
       </text>
+      {b && !compact && (
+        <text x="160" y="16" textAnchor="middle" fill="#38bdf8" fontSize="9.5" fontWeight="600" fontFamily="Inter, system-ui, sans-serif">
+          DASHED = {baseline?.label}
+        </text>
+      )}
       <text
         x="308"
-        y="18"
+        y="16"
         textAnchor="end"
         fill={stateColor}
         fontSize={compact ? '9.5' : '10.5'}
         fontWeight="700"
-        fontFamily="JetBrains Mono, monospace"
+        fontFamily="Inter, system-ui, sans-serif"
       >
         {stateLabel}
       </text>
 
       {/* Bottom Telemetry Strip */}
-      <text x="12" y="179" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+      <text x="12" y="179" fill="#94a3b8" fontSize="9.5" fontFamily="Inter, system-ui, sans-serif">
         TORSO {checkpoint.torsoAngleDeg}° · HIP {checkpoint.hipClosedDeg}° · EST. HEAD +{checkpoint.headElevationOffsetMm}mm
       </text>
-      {b && !compact && (
-        <text x="308" y="179" textAnchor="end" fill="#38bdf8" fontSize="9" fontFamily="JetBrains Mono, monospace">
-          DASHED = {baseline?.label}
-        </text>
-      )}
     </svg>
   );
 };

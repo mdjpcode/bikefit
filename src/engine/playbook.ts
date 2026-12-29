@@ -361,7 +361,7 @@ export function buildPlaybookAndAdaptation(input: PlaybookInput): {
   }
 
   // --- STEP 3: CRANK LENGTH AUDIT ---
-  if (hasFinding('cranks_too_long')) {
+  if (hasFinding('cranks_too_long') && bike.crankLengthMm > 155) {
     const targetCrank = Math.max(155, bike.crankLengthMm - 7.5);
     const crankFx = crankLengthChangeEffects(bike.crankLengthMm, targetCrank);
     recommendations.push({
@@ -653,7 +653,7 @@ export function buildPlaybookAndAdaptation(input: PlaybookInput): {
       {
         stepNumber: 1,
         action: 'Warm up 5–10 minutes at your discipline effort, keep tripod fixed 2.5–4.0 m perpendicular to the bike, and record 15 s (20–25 revolutions) at 1080p 60 fps.',
-        toolSpec: 'Samsung S21 on tripod + front wheel riser block',
+        toolSpec: 'Smartphone on tripod + front wheel riser block',
         torqueSpec: 'Double-check all adjusted bolts with torque wrench before riding',
         safetyGuardrail: 'Verify pedal-circle aspect ratio ≥0.985 before comparing against previous session.',
       },

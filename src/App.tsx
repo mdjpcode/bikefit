@@ -61,7 +61,17 @@ function computePreviewDiffs(base: BikeConfig, next: BikeConfig | null): Preview
     next.cockpitReachMm
   );
   checkMm('Cranks', base.crankLengthMm, next.crankLengthMm);
+  checkMm('Cleat offset', base.cleatForeAftOffsetMm, next.cleatForeAftOffsetMm);
+  checkMm('Saddle tilt', base.saddleTiltDeg, next.saddleTiltDeg, '°');
+  checkMm('Spacers below stem', base.spacersBelowStemMm, next.spacersBelowStemMm);
+  checkMm('Spacers above stem', base.spacersAboveStemMm, next.spacersAboveStemMm);
+  checkMm('Stem length', base.stemLengthMm, next.stemLengthMm);
+  checkMm('Stem angle', base.stemAngleDeg, next.stemAngleDeg, '°');
   checkMm('Extension tilt', base.extensionTiltDeg, next.extensionTiltDeg, '°');
+  checkMm('Extension reach', base.extensionTipReachMm, next.extensionTipReachMm);
+  checkMm('Bar width', base.barOuterWidthMm, next.barOuterWidthMm);
+  checkMm('Hood width', base.hoodInnerWidthMm, next.hoodInnerWidthMm);
+  checkMm('Lever tilt', base.brakeLeverTiltDeg, next.brakeLeverTiltDeg, '°');
   if (base.cargoMode !== next.cargoMode) {
     diffs.push({
       label: 'Cargo',
@@ -149,16 +159,28 @@ export const App: React.FC = () => {
     [fitRider, fitBike, summary, demo]
   );
 
+  const demoBaseline = useMemo(
+    () => (demo ? DEMO_SCENARIOS.find((s) => s.id === demo.id) ?? null : null),
+    [demo]
+  );
+
   // Baseline score before preview tweaks, so the Preview diff banner can show exact score delta
   const baselineScore = useMemo(() => {
-    if (demo || !preview) return undefined;
+    if (demo && demoBaseline) {
+      const baseSummary = runSimulatedKinematics(demoBaseline.rider, demoBaseline.bike).summary;
+      return runFitAnalysis(demoBaseline.rider, demoBaseline.bike, baseSummary, false).overallScore;
+    }
+    if (!preview) return undefined;
     const baseSummary = capture?.summary ?? runSimulatedKinematics(rider, bike).summary;
     return runFitAnalysis(rider, bike, baseSummary, true).overallScore;
-  }, [demo, preview, capture, rider, bike]);
+  }, [demo, demoBaseline, preview, capture, rider, bike]);
 
   const previewDiffs = useMemo(
-    () => (demo ? [] : computePreviewDiffs(bike, preview)),
-    [demo, bike, preview]
+    () =>
+      demo && demoBaseline
+        ? computePreviewDiffs(demoBaseline.bike, demo.bike)
+        : computePreviewDiffs(bike, preview),
+    [demo, demoBaseline, bike, preview]
   );
 
   const navigate = (tab: TabId, review = false) => {
@@ -361,16 +383,6 @@ export const App: React.FC = () => {
           onClick={() => navigate('lab')}
         >
           <img width="34" height="30" src={import.meta.env.BASE_URL + 'mark.svg'} alt="" />
-        </button>
-
-        <button
-          type="button"
-          className="m3-fab"
-          title="Capture new side-view video"
-          aria-label="Capture video"
-          onClick={() => navigate('capture')}
-        >
-          <Camera size={22} />
         </button>
 
         <nav className="m3-rail-destinations" aria-label="Sections">

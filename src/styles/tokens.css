@@ -56,7 +56,7 @@
   --md-sys-elevation-3: 0 1px 3px rgba(25, 27, 35, 0.12), 0 4px 8px 3px rgba(25, 27, 35, 0.08);
 
   /* Material Design 3 Typography */
-  --md-sys-typescale-font: 'Roboto', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --md-sys-typescale-font: 'Inter', 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
   /* Semantic aliases for existing components */
   --bg-page: var(--md-sys-color-surface);

@@ -183,17 +183,25 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
       pose[joint] = toCanvas(x, y);
     }
     drawPose(ctx, pose, toCanvas(0, 0), draggingKey);
-    ctx.strokeStyle = 'rgba(145,207,255,.62)';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(145,207,255,.68)';
+    ctx.fillStyle = '#91cfff';
+    ctx.lineWidth = 1.1;
     for (const { right, joint, y } of tags) {
       const { cx, cy } = pose[joint];
+      const anchorX = right ? 675 : 85;
       const dx = right ? 1 : -1;
-      const kink = Math.min(100, Math.abs(cy - y));
+      const avail = Math.max(0, (anchorX - cx) * dx);
+      const kink = Math.min(avail * 0.72, Math.abs(cy - y));
+      const midX = cx + dx * (kink + Math.min(10, avail * 0.25));
       ctx.beginPath();
       ctx.moveTo(cx + dx * 6, cy);
-      ctx.lineTo(cx + dx * (kink + 10), y);
-      ctx.lineTo(right ? 675 : 85, y);
+      ctx.lineTo(midX, y);
+      ctx.lineTo(anchorX, y);
       ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(anchorX, y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
     }
   }, [backdrop, displayLandmarks, draggingKey, tags]);
 

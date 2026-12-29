@@ -34,6 +34,8 @@ import type {
   SymptomLocation,
 } from '../engine/types';
 import { MeasurementFields } from './MeasurementFields';
+import { Modal } from './Modal';
+import { NumericInput } from './NumericInput';
 
 type GarageTab = 'bikes' | 'body' | 'tools' | 'history';
 
@@ -385,14 +387,13 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
                     <span>Height</span>
                     <span className="mono">{rider.heightCm} cm</span>
                   </label>
-                  <input
+                  <NumericInput
                     id="r-height"
                     className="input mono"
-                    type="number"
+                    min={130}
+                    max={220}
                     value={rider.heightCm}
-                    onChange={(e) =>
-                      onUpdateRider({ ...rider, heightCm: Number(e.target.value) || 175 })
-                    }
+                    onCommit={(heightCm) => onUpdateRider({ ...rider, heightCm })}
                   />
                 </div>
 
@@ -401,14 +402,13 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
                     <span>Barefoot inseam</span>
                     <span className="mono">{rider.inseamCm} cm</span>
                   </label>
-                  <input
+                  <NumericInput
                     id="r-inseam"
                     className="input mono"
-                    type="number"
+                    min={60}
+                    max={110}
                     value={rider.inseamCm}
-                    onChange={(e) =>
-                      onUpdateRider({ ...rider, inseamCm: Number(e.target.value) || 82 })
-                    }
+                    onCommit={(inseamCm) => onUpdateRider({ ...rider, inseamCm })}
                   />
                 </div>
 
@@ -417,14 +417,13 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
                     <span>Body weight</span>
                     <span className="mono">{rider.weightKg} kg</span>
                   </label>
-                  <input
+                  <NumericInput
                     id="r-weight"
                     className="input mono"
-                    type="number"
+                    min={35}
+                    max={180}
                     value={rider.weightKg}
-                    onChange={(e) =>
-                      onUpdateRider({ ...rider, weightKg: Number(e.target.value) || 74 })
-                    }
+                    onCommit={(weightKg) => onUpdateRider({ ...rider, weightKg })}
                   />
                 </div>
 
@@ -433,14 +432,13 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
                     <span>Sit-bone width</span>
                     <span className="mono">{rider.sitBoneWidthMm} mm</span>
                   </label>
-                  <input
+                  <NumericInput
                     id="r-sitbone"
                     className="input mono"
-                    type="number"
+                    min={80}
+                    max={180}
                     value={rider.sitBoneWidthMm}
-                    onChange={(e) =>
-                      onUpdateRider({ ...rider, sitBoneWidthMm: Number(e.target.value) || 120 })
-                    }
+                    onCommit={(sitBoneWidthMm) => onUpdateRider({ ...rider, sitBoneWidthMm })}
                   />
                 </div>
               </div>
@@ -707,16 +705,15 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
                 style={{
                   marginTop: 8,
                   padding: 12,
-                  borderRadius: 10,
-                  background: 'var(--status-danger-soft)',
-                  border: '1px solid #efb9b6',
+                  borderRadius: 12,
+                  background: 'var(--md-sys-color-error-container)',
+                  color: 'var(--md-sys-color-on-error-container)',
                 }}
               >
                 <div
                   style={{
                     fontWeight: 700,
                     fontSize: 12.5,
-                    color: '#7c1b16',
                     marginBottom: 6,
                     display: 'flex',
                     alignItems: 'center',
@@ -725,7 +722,7 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
                 >
                   <AlertTriangle size={14} /> Safety Stop Flags (Pauses Automated Tweaks)
                 </div>
-                <div className="stack-sm" style={{ gap: 6, fontSize: 12.5, color: '#7c1b16' }}>
+                <div className="stack-sm" style={{ gap: 6, fontSize: 12.5 }}>
                   <label className="row-wrap" style={{ gap: 7, cursor: 'pointer' }}>
                     <input
                       type="checkbox"
@@ -838,31 +835,35 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
 
             <div className="kpi-box">
               <div className="kpi-label">Pedal Swap Saddle Offset</div>
-              <div className="stack-sm" style={{ marginTop: 6, gap: 6 }}>
-                <select
-                  className="select"
-                  aria-label="Current pedal system"
-                  value={bike.pedalSystem}
-                  onChange={(e) => onUpdateBike({ pedalSystem: e.target.value as PedalTypeId })}
-                >
-                  {Object.values(PEDAL_STACK_TABLE).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      Current: {p.name} ({p.totalStackMm} mm)
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className="select"
-                  aria-label="Target pedal system"
-                  value={swapTargetPedal}
-                  onChange={(e) => setSwapTargetPedal(e.target.value as PedalTypeId)}
-                >
-                  {Object.values(PEDAL_STACK_TABLE).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      Swap to: {p.name} ({p.totalStackMm} mm)
-                    </option>
-                  ))}
-                </select>
+              <div className="stack-sm" style={{ marginTop: 8, gap: 8 }}>
+                <label className="field-group" style={{ gap: 4 }}>
+                  <span className="field-label">Current pedal</span>
+                  <select
+                    className="select"
+                    value={bike.pedalSystem}
+                    onChange={(e) => onUpdateBike({ pedalSystem: e.target.value as PedalTypeId })}
+                  >
+                    {Object.values(PEDAL_STACK_TABLE).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.totalStackMm} mm)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field-group" style={{ gap: 4 }}>
+                  <span className="field-label">Swap to</span>
+                  <select
+                    className="select"
+                    value={swapTargetPedal}
+                    onChange={(e) => setSwapTargetPedal(e.target.value as PedalTypeId)}
+                  >
+                    {Object.values(PEDAL_STACK_TABLE).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.totalStackMm} mm)
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <div
                   className="mono"
                   style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--accent-primary)' }}
@@ -885,6 +886,7 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
               <div className="row-wrap" style={{ marginTop: 8 }}>
                 <select
                   className="select"
+                  aria-label="Tire width"
                   style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
                   value={bike.tireWidthMm}
                   onChange={(e) => onUpdateBike({ tireWidthMm: Number(e.target.value) })}
@@ -1003,16 +1005,14 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
       )}
 
       {/* Local Video Replay Modal */}
-      {replayModal && (
-        <div className="modal-backdrop" onClick={closeReplayModal}>
-          <div
-            className="modal-card"
-            style={{ maxWidth: 680 }}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="replay-title"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <Modal
+        open={Boolean(replayModal)}
+        onClose={closeReplayModal}
+        ariaLabelledBy="replay-title"
+        maxWidth={680}
+      >
+        {replayModal && (
+          <>
             <div className="card-header">
               <h3 id="replay-title" className="card-title">
                 {replayModal.title}
@@ -1038,9 +1038,9 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
               playsInline
               style={{ width: '100%', borderRadius: 8, background: '#000' }}
             />
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
     </div>
   );
 };

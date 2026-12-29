@@ -27,6 +27,7 @@ import {
   uploadFileToGoogleDrive,
   type DriveSyncFileItem,
 } from '../services/googleDrive';
+import { Modal } from './Modal';
 
 interface DeviceSyncCardProps {
   rider: RiderProfile;
@@ -153,7 +154,7 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
             type="file"
             accept=".json,.velofit.json,application/json"
             onChange={(e) => void handleImportFile(e)}
-            style={{ display: 'none' }}
+            className="sr-only"
           />
         </label>
 
@@ -220,45 +221,39 @@ export const DeviceSyncCard: React.FC<DeviceSyncCardProps> = ({
         </div>
       )}
 
-      {showUploadConfirm && (
-        <div className="modal-backdrop">
-          <div
-            className="modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="sync-drive-title"
-          >
-            <h3 id="sync-drive-title" style={{ margin: '0 0 8px' }}>
-              Upload Sync Backup to Google Drive?
-            </h3>
-            <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
-              <strong>Action:</strong> Upload 1 compact backup containing your rider profile, garage
-              ({bikes.length} bikes), {fitSessions.length} fit sessions, and endurance checkpoints.
-            </p>
-            {!isDriveExportConfigured() && (
-              <div className="alert alert-warn" style={{ marginBottom: 14, fontSize: 12.5 }}>
-                <div>
-                  Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> for direct Google
-                  Drive sync, or use <strong>Export backup (.velofit.json)</strong> to transfer
-                  directly.
-                </div>
-              </div>
-            )}
-            <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => setShowUploadConfirm(false)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => void handleConfirmDriveUpload()}
-              >
-                Confirm Upload
-              </button>
+      <Modal
+        open={showUploadConfirm}
+        onClose={() => setShowUploadConfirm(false)}
+        ariaLabelledBy="sync-drive-title"
+      >
+        <h3 id="sync-drive-title" style={{ margin: '0 0 8px' }}>
+          Upload Sync Backup to Google Drive?
+        </h3>
+        <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
+          <strong>Action:</strong> Upload 1 compact backup containing your rider profile, garage (
+          {bikes.length} bikes), {fitSessions.length} fit sessions, and endurance checkpoints.
+        </p>
+        {!isDriveExportConfigured() && (
+          <div className="alert alert-warn" style={{ marginBottom: 14, fontSize: 12.5 }}>
+            <div>
+              Set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code> for direct Google Drive
+              sync, or use <strong>Export backup (.velofit.json)</strong> to transfer directly.
             </div>
           </div>
+        )}
+        <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn" onClick={() => setShowUploadConfirm(false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void handleConfirmDriveUpload()}
+          >
+            Confirm Upload
+          </button>
         </div>
-      )}
+      </Modal>
     </div>
   );
 };

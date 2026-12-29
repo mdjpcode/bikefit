@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bike, CheckCircle2, ChevronDown, Ruler, ShieldCheck, UserRound, X } from 'lucide-react';
 import type { BikeConfig, Discipline, RiderProfile } from '../engine/types';
+import { NumericInput } from './NumericInput';
 
 interface QuickSetupModalProps {
   open: boolean;
@@ -70,6 +71,9 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
         e.preventDefault();
         onClose();
       }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onClose();
+      }}
     >
       <div className="card-header" style={{ marginBottom: 10 }}>
         <div>
@@ -124,20 +128,18 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
                   <span>Height</span>
                   <span className="mono">{rider.heightCm} cm</span>
                 </span>
-                <input
-                  type="number"
+                <NumericInput
                   className="input mono"
                   min={130}
                   max={220}
                   value={rider.heightCm}
-                  onChange={(e) => {
-                    const nextHeight = Number(e.target.value) || 175;
+                  onCommit={(nextHeight) =>
                     onUpdateRider({
                       ...rider,
                       heightCm: nextHeight,
                       ...estimateLimbsFromBody(nextHeight, rider.inseamCm),
-                    });
-                  }}
+                    })
+                  }
                 />
               </label>
 
@@ -146,20 +148,18 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
                   <span>Cycling inseam (barefoot)</span>
                   <span className="mono">{rider.inseamCm} cm</span>
                 </span>
-                <input
-                  type="number"
+                <NumericInput
                   className="input mono"
                   min={60}
                   max={110}
                   value={rider.inseamCm}
-                  onChange={(e) => {
-                    const nextInseam = Number(e.target.value) || 82;
+                  onCommit={(nextInseam) =>
                     onUpdateRider({
                       ...rider,
                       inseamCm: nextInseam,
                       ...estimateLimbsFromBody(rider.heightCm, nextInseam),
-                    });
-                  }}
+                    })
+                  }
                 />
               </label>
 
@@ -168,15 +168,12 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
                   <span>Weight</span>
                   <span className="mono">{rider.weightKg} kg</span>
                 </span>
-                <input
-                  type="number"
+                <NumericInput
                   className="input mono"
                   min={35}
                   max={180}
                   value={rider.weightKg}
-                  onChange={(e) =>
-                    onUpdateRider({ ...rider, weightKg: Number(e.target.value) || 70 })
-                  }
+                  onCommit={(weightKg) => onUpdateRider({ ...rider, weightKg })}
                 />
               </label>
 
@@ -185,15 +182,12 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
                   <span>Sit-bone width (optional)</span>
                   <span className="mono">{rider.sitBoneWidthMm} mm</span>
                 </span>
-                <input
-                  type="number"
+                <NumericInput
                   className="input mono"
                   min={80}
                   max={180}
                   value={rider.sitBoneWidthMm}
-                  onChange={(e) =>
-                    onUpdateRider({ ...rider, sitBoneWidthMm: Number(e.target.value) || 120 })
-                  }
+                  onCommit={(sitBoneWidthMm) => onUpdateRider({ ...rider, sitBoneWidthMm })}
                 />
               </label>
             </div>
@@ -231,15 +225,12 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
                       <span>{label}</span>
                       <span className="mono">{rider[key]} mm</span>
                     </span>
-                    <input
-                      type="number"
+                    <NumericInput
                       className="input mono"
                       min={150}
                       max={800}
                       value={rider[key]}
-                      onChange={(e) =>
-                        onUpdateRider({ ...rider, [key]: Number(e.target.value) || rider[key] })
-                      }
+                      onCommit={(val) => onUpdateRider({ ...rider, [key]: val })}
                     />
                   </label>
                 ))}
@@ -282,7 +273,7 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
                   value={bike.crankLengthMm}
                   onChange={(e) => onUpdateBike({ crankLengthMm: Number(e.target.value) })}
                 >
-                  {[155, 160, 165, 167.5, 170, 172.5, 175].map((len) => (
+                  {[155, 160, 162.5, 165, 167.5, 170, 172.5, 175].map((len) => (
                     <option key={len} value={len}>
                       {len} mm
                     </option>
@@ -295,15 +286,12 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
                   <span>Saddle height (BB to top)</span>
                   <span className="mono">{bike.saddleHeightMm} mm</span>
                 </span>
-                <input
-                  type="number"
+                <NumericInput
                   className="input mono"
                   min={550}
                   max={900}
                   value={bike.saddleHeightMm}
-                  onChange={(e) =>
-                    onUpdateBike({ saddleHeightMm: Number(e.target.value) || bike.saddleHeightMm })
-                  }
+                  onCommit={(saddleHeightMm) => onUpdateBike({ saddleHeightMm })}
                 />
               </label>
 
@@ -312,17 +300,12 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
                   <span>Saddle setback (behind BB)</span>
                   <span className="mono">{bike.saddleSetbackMm} mm</span>
                 </span>
-                <input
-                  type="number"
+                <NumericInput
                   className="input mono"
                   min={40}
                   max={260}
                   value={bike.saddleSetbackMm}
-                  onChange={(e) =>
-                    onUpdateBike({
-                      saddleSetbackMm: Number(e.target.value) || bike.saddleSetbackMm,
-                    })
-                  }
+                  onCommit={(saddleSetbackMm) => onUpdateBike({ saddleSetbackMm })}
                 />
               </label>
 
@@ -331,15 +314,12 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
                   <span>{bike.discipline === 'ttt' ? 'Arm pad stack' : 'Handlebar stack'}</span>
                   <span className="mono">{bike.cockpitStackMm} mm</span>
                 </span>
-                <input
-                  type="number"
+                <NumericInput
                   className="input mono"
                   min={480}
                   max={780}
                   value={bike.cockpitStackMm}
-                  onChange={(e) =>
-                    onUpdateBike({ cockpitStackMm: Number(e.target.value) || bike.cockpitStackMm })
-                  }
+                  onCommit={(cockpitStackMm) => onUpdateBike({ cockpitStackMm })}
                 />
               </label>
 
@@ -348,15 +328,12 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
                   <span>{bike.discipline === 'ttt' ? 'Arm pad reach' : 'Cockpit reach'}</span>
                   <span className="mono">{bike.cockpitReachMm} mm</span>
                 </span>
-                <input
-                  type="number"
+                <NumericInput
                   className="input mono"
                   min={360}
                   max={650}
                   value={bike.cockpitReachMm}
-                  onChange={(e) =>
-                    onUpdateBike({ cockpitReachMm: Number(e.target.value) || bike.cockpitReachMm })
-                  }
+                  onCommit={(cockpitReachMm) => onUpdateBike({ cockpitReachMm })}
                 />
               </label>
 
@@ -378,16 +355,16 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
               </label>
 
               <label className="field-group">
-                <span className="field-label">Spacers below stem (mm)</span>
-                <input
-                  type="number"
+                <span className="field-label">
+                  <span>Spacers below stem</span>
+                  <span className="mono">{bike.spacersBelowStemMm} mm</span>
+                </span>
+                <NumericInput
                   className="input mono"
                   min={0}
                   max={60}
                   value={bike.spacersBelowStemMm}
-                  onChange={(e) =>
-                    onUpdateBike({ spacersBelowStemMm: Math.max(0, Number(e.target.value) || 0) })
-                  }
+                  onCommit={(spacersBelowStemMm) => onUpdateBike({ spacersBelowStemMm })}
                 />
               </label>
             </div>
@@ -437,16 +414,7 @@ export const QuickSetupModal: React.FC<QuickSetupModalProps> = ({
             >
               Open full Garage
             </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                if (!rider.measurementsConfirmed) {
-                  onUpdateRider({ ...rider, measurementsConfirmed: true });
-                }
-                setStep(2);
-              }}
-            >
+            <button type="button" className="btn btn-primary" onClick={() => setStep(2)}>
               Next: Bike specs →
             </button>
           </>

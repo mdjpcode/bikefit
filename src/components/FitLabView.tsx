@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Activity,
   Bike,
-  Camera,
   ChevronDown,
   Layers,
   Ruler,
@@ -27,6 +26,7 @@ import type {
   TTTRuleset,
 } from '../engine/types';
 import { KinematicCanvas } from './KinematicCanvas';
+import { NumericInput } from './NumericInput';
 import { WrenchGuideView } from './WrenchGuideView';
 
 function GeometrySlider(props: React.InputHTMLAttributes<HTMLInputElement>) {
@@ -134,9 +134,9 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
   const { calibration } = report.kinematics;
   const scoreTone =
     report.overallScore >= 85 ? 'optimal' : report.overallScore >= 70 ? 'warn' : 'danger';
-  const topRecommendation = report.recommendations[0];
+  const topRecommendation = report.recommendations.find((r) => r.priority !== 'verification');
   const hasApplicableFix = report.recommendations.some((r) => Boolean(r.simulatedBikePatch));
-  const isPreviewing = !isDemo && previewDiffs.length > 0;
+  const isPreviewing = previewDiffs.length > 0;
   const scoreDelta =
     isPreviewing && baselineScore !== undefined ? report.overallScore - baselineScore : null;
 
@@ -224,11 +224,6 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
           >
             <Download size={15} /> Export
           </button>
-          {!isDemo && (
-            <button type="button" className="btn btn-primary" onClick={onCapture}>
-              <Camera size={16} /> {hasCapture ? 'New capture' : 'Capture video'}
-            </button>
-          )}
         </div>
       </div>
 
@@ -344,15 +339,17 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
         <div className="preview-diff-bar" role="status">
           <div className="preview-diff-info">
             <div className="row-wrap" style={{ gap: 8 }}>
-              <span className="badge badge-primary">What-if preview</span>
+              <span className="badge badge-primary">
+                {isDemo ? 'Demo tweak preview' : 'What-if preview'}
+              </span>
               {scoreDelta !== null && scoreDelta !== 0 && (
                 <span className={`badge ${scoreDelta > 0 ? 'badge-optimal' : 'badge-warn'} mono`}>
                   Score {baselineScore} → {report.overallScore} ({scoreDelta > 0 ? '+' : ''}
                   {scoreDelta})
                 </span>
               )}
-              {hasCapture && (
-                <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+              {!isDemo && hasCapture && (
+                <span style={{ fontSize: 12, color: 'var(--md-sys-color-on-primary-container)' }}>
                   Simulated from your tweak (Discard returns to your capture)
                 </span>
               )}
@@ -374,7 +371,7 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
                 onResetScenario();
               }}
             >
-              <RotateCcw size={14} /> Discard
+              <RotateCcw size={14} /> {isDemo ? 'Reset demo' : 'Discard'}
             </button>
             {onSaveBike && (
               <button type="button" className="btn btn-primary btn-sm" onClick={onSaveBike}>
@@ -694,7 +691,7 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
                     value={bike.crankLengthMm}
                     onChange={(e) => onUpdateBike({ crankLengthMm: Number(e.target.value) })}
                   >
-                    {[155, 160, 165, 167.5, 170, 172.5, 175].map((len) => (
+                    {[155, 160, 162.5, 165, 167.5, 170, 172.5, 175].map((len) => (
                       <option key={len} value={len}>
                         {len} mm
                       </option>
@@ -769,16 +766,14 @@ export const FitLabView: React.FC<FitLabViewProps> = ({
                     <label className="field-label" htmlFor="cargo-weight">
                       <span>Cargo weight (kg)</span>
                     </label>
-                    <input
+                    <NumericInput
                       id="cargo-weight"
                       className="input mono"
-                      type="number"
                       min={0}
+                      max={60}
                       step={0.5}
                       value={bike.cargoWeightKg}
-                      onChange={(e) =>
-                        onUpdateBike({ cargoWeightKg: Math.max(0, Number(e.target.value)) })
-                      }
+                      onCommit={(cargoWeightKg) => onUpdateBike({ cargoWeightKg })}
                     />
                   </div>
                 </div>
