@@ -1,11 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Camera,
-  Gauge,
-  Timer,
-  UserCheck,
-  Wrench,
-} from 'lucide-react';
+import { Camera, ScanLine, CircleHelp, X, UserRound, Activity, Bike, Wrench } from 'lucide-react';
 import { runFitAnalysis } from './engine/diagnostics';
 import { DEMO_SCENARIOS, type DemoScenario } from './demo/scenarios';
 import { runSimulatedKinematics } from './engine/simulator';
@@ -41,6 +35,8 @@ import { RiderGarageView } from './components/RiderGarageView';
 type TabId = 'lab' | 'capture' | 'endurance' | 'wrench' | 'profile';
 
 export const App: React.FC = () => {
+  const [reviewMeasurements, setReviewMeasurements] = useState(false);
+  const help = React.useRef<HTMLDialogElement>(null);
   const [activeTab, setActiveTab] = useState<TabId>('lab');
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState(false);
@@ -67,7 +63,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
-      listFitSessions(), listEnduranceSessions(), loadBikeGarage(), loadRiderProfile(), loadSelectedBikeId(),
+      listFitSessions(),
+      listEnduranceSessions(),
+      loadBikeGarage(),
+      loadRiderProfile(),
+      loadSelectedBikeId(),
     ]).then(([sessions, endurance, garage, profile, selected]) => {
       if (cancelled) return;
       setSavedSessions(sessions);
@@ -77,7 +77,9 @@ export const App: React.FC = () => {
       if (profile) setRider(profile);
       setReady(true);
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const { frames, summary } = useMemo(
@@ -89,12 +91,14 @@ export const App: React.FC = () => {
     [fitRider, fitBike, summary, demo]
   );
 
-  const navigate = (tab: TabId) => {
+  const navigate = (tab: TabId, review = false) => {
+    setReviewMeasurements(review);
     if (tab !== 'lab' && tab !== 'wrench') {
       setDemo(null);
       setPreview(null);
     }
     setActiveTab(tab);
+    window.scrollTo(0, 0);
   };
 
   const updatePreview = (patch: Partial<BikeConfig>) => {
@@ -104,9 +108,11 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateBike = (patch: Partial<BikeConfig>) => {
-    const updated = bikes.map((b) => b.id === bike.id ? { ...b, measurementsConfirmed: false, ...patch } : b);
+    const updated = bikes.map((b) =>
+      b.id === bike.id ? { ...b, measurementsConfirmed: false, ...patch } : b
+    );
     setBikes(updated);
-    if (Object.keys(patch).some(key => key !== 'measurementsConfirmed' && key !== 'name')) {
+    if (Object.keys(patch).some((key) => key !== 'measurementsConfirmed' && key !== 'name')) {
       setCapture(null);
     }
     setPreview(null);
@@ -114,9 +120,10 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateRider = (next: RiderProfile) => {
-    const bodyChanged = (Object.keys(next) as (keyof RiderProfile)[]).some(key =>
-      typeof next[key] === 'number' && next[key] !== rider[key]
-    ) || next.previousWeightKg !== rider.previousWeightKg;
+    const bodyChanged =
+      (Object.keys(next) as (keyof RiderProfile)[]).some(
+        (key) => typeof next[key] === 'number' && next[key] !== rider[key]
+      ) || next.previousWeightKg !== rider.previousWeightKg;
     if (bodyChanged) {
       next = { ...next, measurementsConfirmed: false };
     }
@@ -127,6 +134,7 @@ export const App: React.FC = () => {
   const handleSelectGarageBike = (bikeId: string) => {
     if (bikeId === bike.id) return;
     setCapture(null);
+    setPreview(null);
     setSelectedBikeId(bikeId);
     void saveBikeGarage(bikes, bikeId).catch(() => setStorageError(true));
   };
@@ -162,7 +170,7 @@ export const App: React.FC = () => {
     try {
       await saveFitSession(session, params.videoBlob);
       setSavedSessions((prev) => [session, ...prev]);
-      setActiveTab('wrench');
+      navigate('wrench');
     } catch {
       setStorageError(true);
     }
@@ -182,7 +190,9 @@ export const App: React.FC = () => {
   const handleImportSyncBundle = async (bundle: VeloFitSyncBundle) => {
     const message = [
       bundle.rider ? 'Replace your rider profile.' : 'Keep your rider profile.',
-      bundle.bikes.length ? `Replace your ${bikes.length} bikes with ${bundle.bikes.length} imported bikes.` : 'Keep your garage.',
+      bundle.bikes.length
+        ? `Replace your ${bikes.length} bikes with ${bundle.bikes.length} imported bikes.`
+        : 'Keep your garage.',
       `Import up to ${bundle.fitSessions.length} fits and ${bundle.enduranceSessions.length} rides. Existing sessions and recordings are kept.`,
       'Continue?',
     ].join('\n');
@@ -201,29 +211,29 @@ export const App: React.FC = () => {
   if (!ready) return <main className="main-container">Loading your bike garage…</main>;
 
   const navItems: { id: TabId; label: string; shortLabel: string; icon: React.ReactNode }[] = [
-    { id: 'lab', label: 'Fit Lab', shortLabel: 'Fit Lab', icon: <Gauge size={16} /> },
-    { id: 'capture', label: 'Camera Capture', shortLabel: 'Capture', icon: <Camera size={16} /> },
-    { id: 'endurance', label: '6h Ironman Monitor', shortLabel: '6h Aero', icon: <Timer size={16} /> },
-    { id: 'wrench', label: 'Wrench Playbook', shortLabel: 'Adjust', icon: <Wrench size={16} /> },
-    { id: 'profile', label: 'Rider & Garage', shortLabel: 'Profile', icon: <UserCheck size={16} /> },
+    { id: 'lab', label: 'Fit Lab', shortLabel: 'Fit Lab', icon: <ScanLine size={18} /> },
+    { id: 'capture', label: 'Capture', shortLabel: 'Capture', icon: <Camera size={16} /> },
+    { id: 'endurance', label: 'Endurance', shortLabel: 'Endurance', icon: <Activity size={18} /> },
+    { id: 'wrench', label: 'Adjustments', shortLabel: 'Adjust', icon: <Wrench size={16} /> },
+    { id: 'profile', label: 'Rider & Garage', shortLabel: 'Garage', icon: <Bike size={18} /> },
   ];
 
-  const scoreTone =
-    report.overallScore >= 85
-      ? 'var(--status-optimal)'
-      : report.overallScore >= 70
-        ? 'var(--status-warn)'
-        : 'var(--status-danger)';
+  const initials = rider.name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join('')
+    .toUpperCase();
 
   return (
     <div className="app-shell">
       <header className="top-header">
         <div className="top-header-inner">
           <div className="brand-lockup">
-            <div className="brand-mark">VF</div>
-            <div>
-              <div className="brand-title">VeloFit Studio</div>
-              <div className="brand-subtitle">TTT · Road · Gravel Commuter Ergonomics</div>
+            <img width="38" height="34" src={import.meta.env.BASE_URL + 'mark.svg'} alt="" />
+            <div className="brand-title">
+              VeloFit <span>Studio</span>
             </div>
           </div>
 
@@ -233,6 +243,7 @@ export const App: React.FC = () => {
                 key={item.id}
                 type="button"
                 className={`nav-tab ${activeTab === item.id ? 'active' : ''}`}
+                aria-current={activeTab === item.id ? 'page' : undefined}
                 onClick={() => navigate(item.id)}
               >
                 {item.icon}
@@ -241,30 +252,64 @@ export const App: React.FC = () => {
             ))}
           </nav>
 
-          <div className="header-score-pill">
-            <span>{source}</span>
-            <span className="mono" style={{ color: scoreTone, fontWeight: 800 }}>
-              {report.overallScore}/100
-            </span>
+          <div className="account">
+            <button type="button" aria-label="Studio guide" onClick={() => help.current?.showModal()}>
+              <CircleHelp size={20} />
+            </button>
+            <button
+              type="button"
+              className="avatar"
+              aria-label="Open rider profile"
+              onClick={() => navigate('profile')}
+            >
+              {initials || <UserRound size={19} />}
+            </button>
           </div>
         </div>
       </header>
 
+      <dialog ref={help} className="modal-card guide" aria-labelledby="guide-title">
+        <div className="card-header">
+          <h2 id="guide-title" className="card-title">
+            Using VeloFit Studio
+          </h2>
+          <button className="btn btn-sm" aria-label="Close guide" onClick={() => help.current?.close()}>
+            <X size={16} />
+          </button>
+        </div>
+        <p>
+          <strong>1. Check your setup</strong>
+          <br />
+          In Rider &amp; Garage, select your bike and confirm your measurements and components.
+        </p>
+        <p>
+          <strong>2. Inspect your position</strong>
+          <br />
+          Fit Lab starts with a simulation. Drag the timeline or jump to top or bottom dead center.
+          Moving a joint pin lets you check angles without changing the report.
+        </p>
+        <p>
+          <strong>3. Capture a ride</strong>
+          <br />
+          Record or import a side view in Capture. Review the result in Fit Lab and check Adjustments for
+          guidance. Demo data stays separate from your rides.
+        </p>
+      </dialog>
+
       <main className="main-container">
         {storageError && (
           <div className="alert alert-warn" role="alert">
-            A change could not be saved. Check browser storage and download any recordings before leaving.
-          </div>
-        )}
-        {(activeTab === 'lab' || activeTab === 'wrench') && report.needsConfirmation && (
-          <div className="alert alert-warn">
-            This fit uses unconfirmed estimates. Check body measurements and component specifications in Rider &amp; Garage to unlock adjustments.
-            <button className="btn" onClick={() => navigate('profile')}>Review measurements</button>
+            A change could not be saved. Check browser storage and download any recordings before
+            leaving.
           </div>
         )}
         {activeTab === 'lab' && (
           <FitLabView
-            key={demo?.id ?? 'personal'}
+            key={demo?.id ?? bike.id}
+            bikes={bikes}
+            onSelectBike={handleSelectGarageBike}
+            onCapture={() => navigate('capture')}
+            onReview={() => navigate('profile', true)}
             activeScenarioId={demo?.id}
             onSelectScenario={setDemo}
             bike={fitBike}
@@ -278,7 +323,7 @@ export const App: React.FC = () => {
             }}
             onSaveBike={!demo && preview ? () => handleUpdateBike(preview) : undefined}
             onApplyTopFixes={handleApplyTopFixes}
-            onGoToWrenchGuide={() => setActiveTab('wrench')}
+            onGoToWrenchGuide={() => navigate('wrench')}
           />
         )}
 
@@ -296,18 +341,20 @@ export const App: React.FC = () => {
 
         {activeTab === 'wrench' && (
           <WrenchGuideView
+            onReview={() => navigate('profile', true)}
             bike={fitBike}
             report={report}
             source={source}
             onApplySimulatedPatch={(patch) => {
               updatePreview(patch);
-              setActiveTab('lab');
+              navigate('lab');
             }}
           />
         )}
 
         {activeTab === 'profile' && (
           <RiderGarageView
+            reviewMeasurements={reviewMeasurements}
             rider={rider}
             bike={bike}
             bikes={bikes}
@@ -330,6 +377,7 @@ export const App: React.FC = () => {
             key={item.id}
             type="button"
             className={`mobile-nav-btn ${activeTab === item.id ? 'active' : ''}`}
+            aria-current={activeTab === item.id ? 'page' : undefined}
             onClick={() => navigate(item.id)}
           >
             {item.icon}

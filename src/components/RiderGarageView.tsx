@@ -34,6 +34,7 @@ import type {
 import { MeasurementFields } from './MeasurementFields';
 
 interface RiderGarageViewProps {
+  reviewMeasurements: boolean;
   rider: RiderProfile;
   bike: BikeConfig;
   bikes: BikeConfig[];
@@ -61,6 +62,7 @@ const SYMPTOM_OPTIONS: { id: SymptomLocation; label: string }[] = [
 ];
 
 export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
+  reviewMeasurements,
   rider,
   bike,
   bikes,
@@ -73,6 +75,16 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
   onImportSyncBundle,
 }) => {
   const [swapTargetPedal, setSwapTargetPedal] = useState<PedalTypeId>('shimano_spd_2bolt');
+  React.useEffect(() => {
+    if (!reviewMeasurements) return;
+    const panel = document.querySelector<HTMLDetailsElement>('#measurements');
+    if (panel) {
+      panel.open = true;
+      panel.querySelector('summary')?.focus();
+      panel.scrollIntoView();
+    }
+  }, [reviewMeasurements]);
+
   const [side, setSide] = useState<RiderProfile['symptoms'][number]['side']>('bilateral');
   const [newSymptomLoc, setNewSymptomLoc] = useState<SymptomLocation>('anterior_knee');
   const [newSymptomSeverity, setNewSymptomSeverity] = useState(4);
@@ -158,10 +170,9 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
     <div className="stack-md">
       <div className="page-header">
         <div>
-          <h1>Rider Screening, Bike Garage &amp; Calculators</h1>
+          <h1>Rider &amp; Garage</h1>
           <p>
-            Personalize target angle windows with rapid off-bike mobility screens, cardboard sit-bone
-            measurement, discomfort tie-breakers, and your TTT, Road, and Gravel Commuter specs.
+            Select a bike, verify your measurements and log any discomfort to personalize your fit.
           </p>
         </div>
       </div>
@@ -171,7 +182,7 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
         <div className="card-header">
           <div>
             <h2 className="card-title">
-              <Bike size={16} /> Your Bike Garage (TTT · Road · Gravel Commuter)
+              <Bike size={16} /> Your bikes
             </h2>
             <p className="card-subtitle">
               Check the starting measurements and edit geometry in Fit Lab. All coordinates reference the bottom bracket and saddle 80 mm BRP.
@@ -730,7 +741,7 @@ export const RiderGarageView: React.FC<RiderGarageViewProps> = ({
         </div>
         {savedSessions.length === 0 ? (
           <div style={{ fontSize: 13.5, color: 'var(--ink-muted)' }}>
-            No saved sessions yet. Record a clip or import a pose file in Camera Capture to start your log.
+            No saved sessions yet. Record a clip or import a pose file in Capture to start your log.
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
