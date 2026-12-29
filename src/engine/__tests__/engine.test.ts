@@ -20,11 +20,9 @@ import {
   sanitizeWellnessCopy,
   verifyNoBannedClaims,
 } from '../diagnostics';
-import {
-  buildDemoIronmanEnduranceSession,
-  DEMO_SCENARIOS,
-  runSimulatedDemoKinematics,
-} from '../simulator';
+import { buildDemoIronmanEnduranceSession } from '../../demo/endurance';
+import { DEMO_SCENARIOS } from '../../demo/scenarios';
+import { runSimulatedKinematics } from '../simulator';
 import type { PoseFrame } from '../types';
 
 describe('Layer 4: Exact Trigonometric Kinematics & Coupled Drift', () => {
@@ -134,7 +132,7 @@ describe('Layer 1: Butterworth Filter & Pedal-Circle Yaw-Skew Validation', () =>
 describe('Layers 2-5: Demo Scenarios, 2026 Regulations & SaMD Claims Filter', () => {
   it('runs all 4 discipline demo scenarios cleanly and passes zero banned clinical claims', () => {
     for (const scenario of DEMO_SCENARIOS) {
-      const { summary } = runSimulatedDemoKinematics(scenario.rider, scenario.bike);
+      const { summary } = runSimulatedKinematics(scenario.rider, scenario.bike);
       const report = runFitAnalysis(scenario.rider, scenario.bike, summary);
 
       expect(report.overallScore).toBeGreaterThanOrEqual(15);
@@ -150,8 +148,8 @@ describe('Layers 2-5: Demo Scenarios, 2026 Regulations & SaMD Claims Filter', ()
     const bad = DEMO_SCENARIOS.find((s) => s.id === 'ttt_compensated_high')!;
     const good = DEMO_SCENARIOS.find((s) => s.id === 'ttt_dialed_aero')!;
 
-    const badRep = runFitAnalysis(bad.rider, bad.bike, runSimulatedDemoKinematics(bad.rider, bad.bike).summary);
-    const goodRep = runFitAnalysis(good.rider, good.bike, runSimulatedDemoKinematics(good.rider, good.bike).summary);
+    const badRep = runFitAnalysis(bad.rider, bad.bike, runSimulatedKinematics(bad.rider, bad.bike).summary);
+    const goodRep = runFitAnalysis(good.rider, good.bike, runSimulatedKinematics(good.rider, good.bike).summary);
 
     expect(goodRep.overallScore).toBeGreaterThan(badRep.overallScore);
     expect(goodRep.overallScore).toBeGreaterThanOrEqual(85);
@@ -173,7 +171,7 @@ describe('Layers 2-5: Demo Scenarios, 2026 Regulations & SaMD Claims Filter', ()
       ...base.rider,
       redFlags: { ...base.rider.redFlags, persistentPerinealNumbness: true },
     };
-    const { summary } = runSimulatedDemoKinematics(flaggedRider, base.bike);
+    const { summary } = runSimulatedKinematics(flaggedRider, base.bike);
     const rep = runFitAnalysis(flaggedRider, base.bike, summary);
     expect(rep.hardStopAlert.triggered).toBe(true);
     expect(rep.recommendations[0].id).toBe('hard_stop_pause');
@@ -209,7 +207,7 @@ describe('Layers 2-5: Demo Scenarios, 2026 Regulations & SaMD Claims Filter', ()
     const { parseColabPoseJson } = await import('../../services/colabPoseImport');
     const { processDynamicPoseSequence } = await import('../signalProcessing');
     const scenario = DEMO_SCENARIOS[1]; // TTT optimal
-    const { frames } = runSimulatedDemoKinematics(scenario.rider, scenario.bike);
+    const { frames } = runSimulatedKinematics(scenario.rider, scenario.bike);
     const mockColabJson = JSON.stringify({
       schema: 'velofit-colab-pose-v1',
       model: 'usyd-community/vitpose-plus-base',

@@ -14,6 +14,7 @@ import type { BikeConfig, FitAnalysisReport } from '../engine/types';
 interface WrenchGuideViewProps {
   bike: BikeConfig;
   report: FitAnalysisReport;
+  source: 'Demo' | 'Capture' | 'Simulation';
   onApplySimulatedPatch: (patch: Partial<BikeConfig>) => void;
 }
 
@@ -62,6 +63,7 @@ const TORQUE_REFERENCE = [
 export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
   bike,
   report,
+  source,
   onApplySimulatedPatch,
 }) => {
   return (
@@ -70,7 +72,7 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
         <div>
           <h1>Adjustment Playbook, Benefits &amp; Wrench Guide</h1>
           <p>
-            Strict 5-step mechanical hierarchy for <strong>{bike.name}</strong>. Make one single
+            <strong>{source} · {bike.name}</strong>. Make one
             change at a time, compensate for coupled geometry drift, and verify with a fresh 15-second
             clip before advancing.
           </p>
@@ -89,6 +91,9 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
         </span>
       </div>
 
+      {source === 'Capture' && report.kinematics.calibration.warnings.map((warning) => (
+        <div className="alert alert-warn" key={warning}>{warning}</div>
+      ))}
       {report.hardStopAlert.triggered && (
         <div className="alert alert-danger" role="alert">
           <ShieldAlert size={22} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -137,7 +142,7 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
                   className="btn btn-primary btn-sm"
                   onClick={() => onApplySimulatedPatch(rec.simulatedBikePatch!)}
                 >
-                  <Play size={13} /> Preview Change in Demo Lab
+                  <Play size={13} /> Preview Change in Fit Lab
                 </button>
               )}
             </div>
@@ -301,6 +306,8 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
         </div>
       </div>
 
+      {!report.needsConfirmation && !report.kinematics.calibration.estimatedFeet && <>
+      <p>Always follow the manufacturer’s torque and installation limits for your exact parts. Check event rules with the organizer.</p>
       {/* Carbon Torque & Mechanical Safety Table */}
       <div className="card">
         <div className="card-header">
@@ -333,6 +340,7 @@ export const WrenchGuideView: React.FC<WrenchGuideViewProps> = ({
         </div>
       </div>
 
+      </>}
       {/* 14-28 Day Neuromuscular Adaptation Schedule */}
       <div className="card">
         <div className="card-header">

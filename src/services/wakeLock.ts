@@ -9,6 +9,7 @@ interface WakeLockSentinelLike {
 }
 
 let activeSentinel: WakeLockSentinelLike | null = null;
+let requestId = 0;
 
 export function isWakeLockSupported(): boolean {
   return typeof navigator !== 'undefined' && 'wakeLock' in navigator;
@@ -20,7 +21,13 @@ export async function acquireWakeLock(): Promise<boolean> {
     const nav = navigator as unknown as {
       wakeLock: { request(type: 'screen'): Promise<WakeLockSentinelLike> };
     };
-    activeSentinel = await nav.wakeLock.request('screen');
+    const id = ++requestId;
+    const sentinel = await nav.wakeLock.request('screen');
+    if (id !== requestId) {
+      await sentinel.release();
+      return false;
+    }
+    activeSentinel = sentinel;
     return true;
   } catch {
     return false;
@@ -28,12 +35,14 @@ export async function acquireWakeLock(): Promise<boolean> {
 }
 
 export async function releaseWakeLock(): Promise<void> {
-  if (activeSentinel && !activeSentinel.released) {
+  requestId++;
+  const sentinel = activeSentinel;
+  activeSentinel = null;
+  if (sentinel && !sentinel.released) {
     try {
-      await activeSentinel.release();
+      await sentinel.release();
     } catch {
       // ignore release errors
     }
   }
-  activeSentinel = null;
 }

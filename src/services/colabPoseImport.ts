@@ -5,6 +5,7 @@ export const COLAB_NOTEBOOK_URL =
 
 export interface ColabPoseExport {
   schema: 'velofit-colab-pose-v1';
+  footLandmarks: 'estimated' | 'measured';
   model: string;
   sourceClip: string;
   fps: number;
@@ -46,7 +47,7 @@ export function parseColabPoseJson(rawText: string): ColabPoseExport {
   const validFrames: PoseFrame[] = [];
   for (const frame of parsed.frames) {
     if (
-      typeof frame?.timestampMs !== 'number' ||
+      !Number.isFinite(frame?.timestampMs) ||
       !frame.landmarks ||
       typeof frame.landmarks !== 'object'
     ) {
@@ -54,12 +55,14 @@ export function parseColabPoseJson(rawText: string): ColabPoseExport {
     }
     const ok = REQUIRED_KEYS.every((k) => {
       const p = frame.landmarks[k];
-      return p && typeof p.x === 'number' && typeof p.y === 'number';
+      return p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.confidence);
     });
     if (ok) {
+      if (validFrames.length && frame.timestampMs <= validFrames[validFrames.length - 1].timestampMs) {
+        throw new Error('Pose frames must have increasing timestamps.');
+      }
       validFrames.push({
         timestampMs: frame.timestampMs,
-        crankAngleDeg: frame.crankAngleDeg,
         landmarks: frame.landmarks,
       });
     }
@@ -71,6 +74,7 @@ export function parseColabPoseJson(rawText: string): ColabPoseExport {
 
   return {
     schema: 'velofit-colab-pose-v1',
+    footLandmarks: parsed.footLandmarks === 'measured' ? 'measured' : 'estimated',
     model: parsed.model || 'ViTPose (Colab GPU)',
     sourceClip: parsed.sourceClip || 'colab-clip.mp4',
     fps: typeof parsed.fps === 'number' && parsed.fps > 0 ? parsed.fps : 60,

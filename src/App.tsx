@@ -7,11 +7,10 @@ import {
   Wrench,
 } from 'lucide-react';
 import { runFitAnalysis } from './engine/diagnostics';
-import {
-  buildDemoIronmanEnduranceSession,
-  DEMO_SCENARIOS,
-  runSimulatedDemoKinematics,
-} from './engine/simulator';
+import { DEMO_SCENARIOS, type DemoScenario } from './demo/scenarios';
+import { runSimulatedKinematics } from './engine/simulator';
+import { STARTER_GARAGE, STARTER_RIDER } from './services/defaults';
+import type { VeloFitSyncBundle } from './services/syncBundle';
 import type {
   BikeConfig,
   DynamicKinematicsSummary,
@@ -26,147 +25,115 @@ import {
   listFitSessions,
   loadBikeGarage,
   loadRiderProfile,
+  loadSelectedBikeId,
   saveBikeGarage,
+  importBundle,
   saveEnduranceSession,
   saveFitSession,
   saveRiderProfile,
 } from './services/storage';
-import { DemoLabView } from './components/DemoLabView';
+import { FitLabView } from './components/FitLabView';
 import { CameraCaptureView } from './components/CameraCaptureView';
 import { EnduranceMonitorView } from './components/EnduranceMonitorView';
 import { WrenchGuideView } from './components/WrenchGuideView';
 import { RiderGarageView } from './components/RiderGarageView';
 
-type TabId = 'demo' | 'capture' | 'endurance' | 'wrench' | 'profile';
-
-const INITIAL_GARAGE: BikeConfig[] = [
-  DEMO_SCENARIOS[0].bike, // TTT
-  DEMO_SCENARIOS[2].bike, // Road
-  DEMO_SCENARIOS[3].bike, // Gravel Commuter
-];
+type TabId = 'lab' | 'capture' | 'endurance' | 'wrench' | 'profile';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<TabId>('demo');
-  const [activeScenarioId, setActiveScenarioId] = useState<string>(DEMO_SCENARIOS[0].id);
-
-  const [rider, setRider] = useState<RiderProfile>(DEMO_SCENARIOS[0].rider);
-  const [bike, setBike] = useState<BikeConfig>(DEMO_SCENARIOS[0].bike);
-  const [bikes, setBikes] = useState<BikeConfig[]>(INITIAL_GARAGE);
-
-  // If user records/uploads real camera footage, override simulated frames until they switch scenario
-  const [liveCaptureOverride, setLiveCaptureOverride] = useState<{
+  const [activeTab, setActiveTab] = useState<TabId>('lab');
+  const [ready, setReady] = useState(false);
+  const [storageError, setStorageError] = useState(false);
+  const [rider, setRider] = useState(STARTER_RIDER);
+  const [bikes, setBikes] = useState(STARTER_GARAGE);
+  const [selectedBikeId, setSelectedBikeId] = useState(STARTER_GARAGE[0].id);
+  const bike = bikes.find((b) => b.id === selectedBikeId) ?? bikes[0];
+  const [savedSessions, setSavedSessions] = useState<SavedFitSession[]>([]);
+  const [enduranceSessions, setEnduranceSessions] = useState<EnduranceSessionSummary[]>([]);
+  const [capture, setCapture] = useState<{
     frames: PoseFrame[];
     summary: DynamicKinematicsSummary;
   } | null>(null);
 
-  const [savedSessions, setSavedSessions] = useState<SavedFitSession[]>([]);
-  const [enduranceSessions, setEnduranceSessions] = useState<EnduranceSessionSummary[]>([
-    buildDemoIronmanEnduranceSession(),
-  ]);
+  // Only the lab and its playbook use these temporary values. Capture, telemetry,
+  // garage and sync always receive the personal profile and saved bike above.
+  const [demo, setDemo] = useState<DemoScenario | null>(null);
+  const [preview, setPreview] = useState<BikeConfig | null>(null);
+  const fitBike = demo?.bike ?? preview ?? bike;
+  const fitRider = demo?.rider ?? rider;
+  const measured = !demo && !preview ? capture : null;
+  const source = demo ? 'Demo' : measured ? 'Capture' : 'Simulation';
 
-  // Hydrate persisted IndexedDB state on mount
   useEffect(() => {
-    void (async () => {
-      const [storedSessions, storedEndurance, storedGarage] = await Promise.all([
-        listFitSessions(),
-        listEnduranceSessions(),
-        loadBikeGarage(),
-      ]);
-      if (storedSessions.length) setSavedSessions(storedSessions);
-      if (storedEndurance.length) {
-        setEnduranceSessions([
-          ...storedEndurance,
-          buildDemoIronmanEnduranceSession(),
-        ]);
-      }
-      if (storedGarage && storedGarage.length) {
-        setBikes(storedGarage);
-      }
-      const storedProfile = await loadRiderProfile();
-      if (storedProfile) {
-        // Keep demo scenario active on first load unless user edits profile
-      }
-    })();
+    let cancelled = false;
+    void Promise.all([
+      listFitSessions(), listEnduranceSessions(), loadBikeGarage(), loadRiderProfile(), loadSelectedBikeId(),
+    ]).then(([sessions, endurance, garage, profile, selected]) => {
+      if (cancelled) return;
+      setSavedSessions(sessions);
+      setEnduranceSessions(endurance);
+      if (garage?.length) setBikes(garage);
+      if (selected) setSelectedBikeId(selected);
+      if (profile) setRider(profile);
+      setReady(true);
+    });
+    return () => { cancelled = true; };
   }, []);
 
-  // Run Layer 1 simulated kinematics whenever bike or rider changes (unless live capture override)
-  const simulated = useMemo(
-    () => runSimulatedDemoKinematics(rider, bike),
-    [rider, bike]
+  const { frames, summary } = useMemo(
+    () => measured ?? runSimulatedKinematics(fitRider, fitBike),
+    [measured, fitRider, fitBike]
   );
-
-  const activeFrames = liveCaptureOverride ? liveCaptureOverride.frames : simulated.frames;
-  const activeKinematics = liveCaptureOverride ? liveCaptureOverride.summary : simulated.summary;
-
-  // Run Layers 2–5 full diagnostic, scoring, regulatory, and wrench playbook analysis
   const report = useMemo(
-    () => runFitAnalysis(rider, bike, activeKinematics),
-    [rider, bike, activeKinematics]
+    () => runFitAnalysis(fitRider, fitBike, summary, !demo),
+    [fitRider, fitBike, summary, demo]
   );
 
-  const handleSelectScenario = (scenarioId: string) => {
-    const found = DEMO_SCENARIOS.find((s) => s.id === scenarioId);
-    if (!found) return;
-    setActiveScenarioId(scenarioId);
-    setLiveCaptureOverride(null);
-    setRider(found.rider);
-    setBike(found.bike);
+  const navigate = (tab: TabId) => {
+    if (tab !== 'lab' && tab !== 'wrench') {
+      setDemo(null);
+      setPreview(null);
+    }
+    setActiveTab(tab);
+  };
+
+  const updatePreview = (patch: Partial<BikeConfig>) => {
+    const next = { ...fitBike, ...patch, measurementsConfirmed: false };
+    if (demo) setDemo({ ...demo, bike: next });
+    else setPreview(next);
   };
 
   const handleUpdateBike = (patch: Partial<BikeConfig>) => {
-    setLiveCaptureOverride(null);
-    setBike((prev) => {
-      const next = { ...prev, ...patch };
-      setBikes((garage) => {
-        const updated = garage.some((b) => b.id === next.id)
-          ? garage.map((b) => (b.id === next.id ? next : b))
-          : garage;
-        void saveBikeGarage(updated);
-        return updated;
-      });
-      return next;
-    });
+    const updated = bikes.map((b) => b.id === bike.id ? { ...b, measurementsConfirmed: false, ...patch } : b);
+    setBikes(updated);
+    if (Object.keys(patch).some(key => key !== 'measurementsConfirmed' && key !== 'name')) {
+      setCapture(null);
+    }
+    setPreview(null);
+    void saveBikeGarage(updated, bike.id).catch(() => setStorageError(true));
   };
 
   const handleUpdateRider = (next: RiderProfile) => {
+    const bodyChanged = (Object.keys(next) as (keyof RiderProfile)[]).some(key =>
+      typeof next[key] === 'number' && next[key] !== rider[key]
+    ) || next.previousWeightKg !== rider.previousWeightKg;
+    if (bodyChanged) {
+      next = { ...next, measurementsConfirmed: false };
+    }
     setRider(next);
-    void saveRiderProfile(next);
+    void saveRiderProfile(next).catch(() => setStorageError(true));
   };
 
   const handleSelectGarageBike = (bikeId: string) => {
-    const found = bikes.find((b) => b.id === bikeId);
-    if (!found) return;
-    setLiveCaptureOverride(null);
-    setBike(found);
+    if (bikeId === bike.id) return;
+    setCapture(null);
+    setSelectedBikeId(bikeId);
+    void saveBikeGarage(bikes, bikeId).catch(() => setStorageError(true));
   };
 
   const handleApplyTopFixes = () => {
-    let mergedPatch: Partial<BikeConfig> = {};
-    for (const rec of report.recommendations) {
-      if (rec.simulatedBikePatch) {
-        mergedPatch = { ...mergedPatch, ...rec.simulatedBikePatch };
-      }
-    }
-    if (Object.keys(mergedPatch).length > 0) {
-      handleUpdateBike(mergedPatch);
-    }
-  };
-
-  const handleSaveCurrentFitSnapshot = async () => {
-    const session: SavedFitSession = {
-      id: `fit_${Date.now()}`,
-      title: `${bike.name} — Fit Snapshot`,
-      bikeId: bike.id,
-      bikeName: bike.name,
-      discipline: bike.discipline,
-      createdAtIso: new Date().toISOString(),
-      overallScore: report.overallScore,
-      report,
-      hasLocalVideo: false,
-      isDemo: !liveCaptureOverride,
-    };
-    await saveFitSession(session);
-    setSavedSessions((prev) => [session, ...prev]);
+    const patch = report.recommendations.find((rec) => rec.simulatedBikePatch)?.simulatedBikePatch;
+    if (patch) updatePreview(patch);
   };
 
   const handleCaptureAnalyzed = async (params: {
@@ -176,8 +143,10 @@ export const App: React.FC = () => {
     durationSec: number;
     title: string;
   }) => {
-    setLiveCaptureOverride({ frames: params.frames, summary: params.summary });
-    const freshReport = runFitAnalysis(rider, bike, params.summary);
+    setDemo(null);
+    setPreview(null);
+    setCapture({ frames: params.frames, summary: params.summary });
+    const freshReport = runFitAnalysis(rider, bike, params.summary, true);
     const session: SavedFitSession = {
       id: `cap_${Date.now()}`,
       title: params.title,
@@ -190,12 +159,17 @@ export const App: React.FC = () => {
       hasLocalVideo: Boolean(params.videoBlob),
       videoDurationSec: params.durationSec,
     };
-    await saveFitSession(session, params.videoBlob);
-    setSavedSessions((prev) => [session, ...prev]);
-    setActiveTab('wrench');
+    try {
+      await saveFitSession(session, params.videoBlob);
+      setSavedSessions((prev) => [session, ...prev]);
+      setActiveTab('wrench');
+    } catch {
+      setStorageError(true);
+    }
   };
 
   const handleSaveEnduranceSession = async (session: EnduranceSessionSummary) => {
+    if (session.isDemo) return;
     await saveEnduranceSession(session);
     setEnduranceSessions((prev) => [session, ...prev]);
   };
@@ -205,45 +179,29 @@ export const App: React.FC = () => {
     setSavedSessions((prev) => prev.filter((s) => s.id !== id));
   };
 
-  const handleImportSyncBundle = async (
-    bundle: import('./services/syncBundle').VeloFitSyncBundle
-  ) => {
-    if (bundle.rider) {
-      setRider(bundle.rider);
-      await saveRiderProfile(bundle.rider);
-    }
-    if (bundle.bikes.length > 0) {
+  const handleImportSyncBundle = async (bundle: VeloFitSyncBundle) => {
+    const message = [
+      bundle.rider ? 'Replace your rider profile.' : 'Keep your rider profile.',
+      bundle.bikes.length ? `Replace your ${bikes.length} bikes with ${bundle.bikes.length} imported bikes.` : 'Keep your garage.',
+      `Import up to ${bundle.fitSessions.length} fits and ${bundle.enduranceSessions.length} rides. Existing sessions and recordings are kept.`,
+      'Continue?',
+    ].join('\n');
+    if (!window.confirm(message)) throw new Error('Import cancelled. No changes made.');
+    await importBundle(bundle);
+    if (bundle.rider || bundle.bikes.length) setCapture(null);
+    if (bundle.rider) setRider(bundle.rider);
+    if (bundle.bikes.length) {
       setBikes(bundle.bikes);
-      setBike(bundle.bikes[0]);
-      await saveBikeGarage(bundle.bikes);
+      setSelectedBikeId(bundle.bikes[0].id);
     }
-    for (const s of bundle.fitSessions) {
-      await saveFitSession(s);
-    }
-    if (bundle.fitSessions.length > 0) {
-      setSavedSessions((prev) => {
-        const existingIds = new Set(prev.map((p) => p.id));
-        const merged = [...bundle.fitSessions.filter((s) => !existingIds.has(s.id)), ...prev];
-        return merged.sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
-      });
-    }
-    for (const e of bundle.enduranceSessions) {
-      await saveEnduranceSession(e);
-    }
-    if (bundle.enduranceSessions.length > 0) {
-      setEnduranceSessions((prev) => {
-        const existingIds = new Set(prev.map((p) => p.id));
-        const merged = [
-          ...bundle.enduranceSessions.filter((e) => !existingIds.has(e.id)),
-          ...prev,
-        ];
-        return merged;
-      });
-    }
+    setSavedSessions(await listFitSessions());
+    setEnduranceSessions(await listEnduranceSessions());
   };
 
+  if (!ready) return <main className="main-container">Loading your bike garage…</main>;
+
   const navItems: { id: TabId; label: string; shortLabel: string; icon: React.ReactNode }[] = [
-    { id: 'demo', label: 'Demo & Fit Lab', shortLabel: 'Demo Lab', icon: <Gauge size={16} /> },
+    { id: 'lab', label: 'Fit Lab', shortLabel: 'Fit Lab', icon: <Gauge size={16} /> },
     { id: 'capture', label: 'Camera Capture', shortLabel: 'Capture', icon: <Camera size={16} /> },
     { id: 'endurance', label: '6h Ironman Monitor', shortLabel: '6h Aero', icon: <Timer size={16} /> },
     { id: 'wrench', label: 'Wrench Playbook', shortLabel: 'Adjust', icon: <Wrench size={16} /> },
@@ -275,7 +233,7 @@ export const App: React.FC = () => {
                 key={item.id}
                 type="button"
                 className={`nav-tab ${activeTab === item.id ? 'active' : ''}`}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigate(item.id)}
               >
                 {item.icon}
                 {item.label}
@@ -284,7 +242,7 @@ export const App: React.FC = () => {
           </nav>
 
           <div className="header-score-pill">
-            <span>{bike.discipline.replace('_', ' ').toUpperCase()}</span>
+            <span>{source}</span>
             <span className="mono" style={{ color: scoreTone, fontWeight: 800 }}>
               {report.overallScore}/100
             </span>
@@ -293,18 +251,33 @@ export const App: React.FC = () => {
       </header>
 
       <main className="main-container">
-        {activeTab === 'demo' && (
-          <DemoLabView
-            activeScenarioId={activeScenarioId}
-            onSelectScenario={handleSelectScenario}
-            rider={rider}
-            bike={bike}
-            frames={activeFrames}
+        {storageError && (
+          <div className="alert alert-warn" role="alert">
+            A change could not be saved. Check browser storage and download any recordings before leaving.
+          </div>
+        )}
+        {(activeTab === 'lab' || activeTab === 'wrench') && report.needsConfirmation && (
+          <div className="alert alert-warn">
+            This fit uses unconfirmed estimates. Check body measurements and component specifications in Rider &amp; Garage to unlock adjustments.
+            <button className="btn" onClick={() => navigate('profile')}>Review measurements</button>
+          </div>
+        )}
+        {activeTab === 'lab' && (
+          <FitLabView
+            key={demo?.id ?? 'personal'}
+            activeScenarioId={demo?.id}
+            onSelectScenario={setDemo}
+            bike={fitBike}
+            frames={frames}
             report={report}
-            onUpdateBike={handleUpdateBike}
-            onResetScenario={() => handleSelectScenario(activeScenarioId)}
+            source={source}
+            onUpdateBike={updatePreview}
+            onResetScenario={() => {
+              if (demo) setDemo(DEMO_SCENARIOS.find((s) => s.id === demo.id) ?? null);
+              else setPreview(null);
+            }}
+            onSaveBike={!demo && preview ? () => handleUpdateBike(preview) : undefined}
             onApplyTopFixes={handleApplyTopFixes}
-            onSaveSession={() => void handleSaveCurrentFitSnapshot()}
             onGoToWrenchGuide={() => setActiveTab('wrench')}
           />
         )}
@@ -317,17 +290,18 @@ export const App: React.FC = () => {
           <EnduranceMonitorView
             bike={bike}
             sessions={enduranceSessions}
-            onSaveEnduranceSession={(s) => void handleSaveEnduranceSession(s)}
+            onSaveEnduranceSession={handleSaveEnduranceSession}
           />
         )}
 
         {activeTab === 'wrench' && (
           <WrenchGuideView
-            bike={bike}
+            bike={fitBike}
             report={report}
+            source={source}
             onApplySimulatedPatch={(patch) => {
-              handleUpdateBike(patch);
-              setActiveTab('demo');
+              updatePreview(patch);
+              setActiveTab('lab');
             }}
           />
         )}
@@ -342,7 +316,7 @@ export const App: React.FC = () => {
             onUpdateRider={handleUpdateRider}
             onSelectBike={handleSelectGarageBike}
             onUpdateBike={handleUpdateBike}
-            onDeleteSession={(id) => void handleDeleteFitSession(id)}
+            onDeleteSession={(id) => void handleDeleteFitSession(id).catch(() => setStorageError(true))}
             onImportSyncBundle={handleImportSyncBundle}
           />
         )}
@@ -356,7 +330,7 @@ export const App: React.FC = () => {
             key={item.id}
             type="button"
             className={`mobile-nav-btn ${activeTab === item.id ? 'active' : ''}`}
-            onClick={() => setActiveTab(item.id)}
+            onClick={() => navigate(item.id)}
           >
             {item.icon}
             <span>{item.shortLabel}</span>

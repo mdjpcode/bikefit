@@ -1,3 +1,4 @@
+import { dependencies } from '../../package.json';
 import type { PoseFrameLandmarks } from '../engine/types';
 
 export type PoseFacingDirection = 'right' | 'left';
@@ -29,7 +30,7 @@ export async function getPoseLandmarker(): Promise<PoseLandmarkerInstance> {
   loadingPromise = (async () => {
     const vision = await import('@mediapipe/tasks-vision');
     const filesetResolver = await vision.FilesetResolver.forVisionTasks(
-      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/wasm'
+      `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${dependencies['@mediapipe/tasks-vision']}/wasm`
     );
     const landmarker = await vision.PoseLandmarker.createFromOptions(filesetResolver, {
       baseOptions: {

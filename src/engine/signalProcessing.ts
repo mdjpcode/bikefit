@@ -7,6 +7,8 @@ import type {
   PoseFrameLandmarks,
 } from './types';
 
+const MIN_CORE_FRAME_RATIO = 0.8;
+
 const ALL_LANDMARKS: LandmarkName[] = [
   'toe',
   'heel',
@@ -141,6 +143,24 @@ export function filterPoseSequence(
     }
   }
 
+  // Reject discontinuous clips before filtering can smooth over lost tracking.
+  const maxGapMs = 250;
+  for (let i = 1; i < frames.length; i++) {
+    const dt = frames[i].timestampMs - frames[i - 1].timestampMs;
+    if (!(dt > 0 && dt <= maxGapMs)) throw new Error('Calibration failed. Interrupted timestamps.');
+  }
+  for (const name of ALL_LANDMARKS) {
+    let last = 0;
+    for (let i = 0; i < frames.length; i++) {
+      if (frames[i].timestampMs - frames[last].timestampMs > maxGapMs) {
+        const reason = !confs[name].some(c => c >= minConfidence)
+          ? 'No reliable detections for ' + name : 'Tracking gap longer than 250 ms for ' + name;
+        throw new Error(`Calibration failed. ${reason}. Pose confidence dropped on ${Math.round(100 * (1 - validFrames / frames.length))}% of frames.`);
+      }
+      if (confs[name][i] >= minConfidence) last = i;
+    }
+  }
+
   // Interpolate low-confidence points linearly before filtering
   for (const name of ALL_LANDMARKS) {
     const xArr = xs[name];
@@ -151,7 +171,8 @@ export function filterPoseSequence(
       if (cArr[i] >= minConfidence) {
         if (lastValid >= 0 && i - lastValid > 1) {
           for (let j = lastValid + 1; j < i; j++) {
-            const t = (j - lastValid) / (i - lastValid);
+            const t = (frames[j].timestampMs - frames[lastValid].timestampMs) /
+              (frames[i].timestampMs - frames[lastValid].timestampMs);
             xArr[j] = xArr[lastValid] + t * (xArr[i] - xArr[lastValid]);
             yArr[j] = yArr[lastValid] + t * (yArr[i] - yArr[lastValid]);
           }
@@ -201,7 +222,7 @@ export function filterPoseSequence(
 /**
  * Evaluate pedal-circle eccentricity (yaw skew check) and crank-length mm/px calibration.
  * Viewed squarely at 90 deg, 5th-metatarsal trajectory traces a circle of aspect ratio ~1.0.
- * Yaw angle psi compresses horizontal radius by cos(psi); reject if aspect ratio < 0.978 (warn < 0.985).
+ * Yaw angle psi compresses horizontal radius by cos(psi); reject if aspect ratio < 0.965 (warn < 0.985).
  */
 export function evaluatePedalCircleCalibration(
   frames: PoseFrame[],
@@ -227,6 +248,12 @@ export function evaluatePedalCircleCalibration(
     };
   }
 
+  const missing = ALL_LANDMARKS.filter((name) =>
+    !frames.some((frame) => frame.landmarks[name].confidence >= 0.35)
+  );
+  if (missing.length) {
+    warnings.push(`No reliable detections for ${missing.join(', ')}. Check the full rider is visible.`);
+  }
   const toeXs = frames.map((f) => f.landmarks.toe.x);
   const toeYs = frames.map((f) => f.landmarks.toe.y);
 
@@ -265,7 +292,7 @@ export function evaluatePedalCircleCalibration(
     fpsStatus = 'acceptable';
   }
 
-  if (validFrameRatio < 0.8) {
+  if (validFrameRatio < MIN_CORE_FRAME_RATIO) {
     warnings.push(
       `Pose confidence dropped on ${Math.round((1 - validFrameRatio) * 100)}% of frames. Ensure front-lit illumination and fitted cycling kit (avoid loose jackets obscuring hip/knee).`
     );
@@ -283,7 +310,7 @@ export function evaluatePedalCircleCalibration(
   }
   const durationSec =
     (frames[frames.length - 1].timestampMs - frames[0].timestampMs) / 1000;
-  const revolutionsDetected = Math.max(1, crossings);
+  const revolutionsDetected = crossings;
   const cadenceRpm =
     durationSec > 0.5 ? Math.round((revolutionsDetected / durationSec) * 60) : 0;
 
@@ -291,7 +318,8 @@ export function evaluatePedalCircleCalibration(
   const mmPerPx = ry > 1e-6 ? crankLengthMm / ry : 1;
 
   return {
-    valid: yawStatus !== 'reject' && ry > 1e-3,
+    valid: yawStatus !== 'reject' && ry > 1e-3 && crossings > 0 &&
+      validFrameRatio >= MIN_CORE_FRAME_RATIO && missing.length === 0,
     fps: Math.round(sampleRateHz),
     fpsStatus,
     pedalCircleAspectRatio: Number(aspectRatio.toFixed(3)),
@@ -315,6 +343,36 @@ export function processDynamicPoseSequence(
   rawFrames: PoseFrame[],
   crankLengthMm: number
 ): DynamicKinematicsSummary {
+  return analyzeSequence(rawFrames, crankLengthMm).summary;
+}
+
+// Video landmarks are in pixels relative to the image. The lab draws millimetres
+// relative to the bottom bracket, using the same pedal circle as the analysis.
+export function analyzeCapture(
+  rawFrames: PoseFrame[], crankLengthMm: number, footLandmarks: 'estimated' | 'measured' = 'measured'
+) {
+  const { filtered, summary, cx, cy } = analyzeSequence(rawFrames, crankLengthMm);
+  const { valid, warnings, mmPerPx } = summary.calibration;
+  if (!valid) {
+    throw new Error(['Calibration failed. Record steady pedaling with the full rider in view.', ...warnings].join(' '));
+  }
+  if (footLandmarks === 'estimated') {
+    summary.calibration.estimatedFeet = true;
+    warnings.push('Provisional calibration. Foot landmarks are estimated or unverified. Scale and crank angles may be inaccurate. Foot scoring and adjustments are disabled.');
+  }
+  const frames = filtered.map((frame) => {
+    const landmarks = {} as PoseFrameLandmarks;
+    for (const name of ALL_LANDMARKS) {
+      const { x, y, confidence } = frame.landmarks[name];
+      landmarks[name] = { x: (x - cx) * mmPerPx, y: (y - cy) * mmPerPx, confidence };
+    }
+    return { ...frame, landmarks };
+  });
+  return { frames, summary };
+}
+
+function analyzeSequence(rawFrames: PoseFrame[], crankLengthMm: number) {
+  if (!rawFrames.length) throw new Error('No pose frames to analyze.');
   const { filtered, validFrameRatio, sampleRateHz } = filterPoseSequence(rawFrames);
   const calibration = evaluatePedalCircleCalibration(
     filtered,
@@ -344,23 +402,24 @@ export function processDynamicPoseSequence(
 
   // Segment into revolutions by detecting wrap-around past 0° (TDC)
   const cycles: number[][] = [];
-  let currentCycle: number[] = [];
-  for (let i = 0; i < crankAngles.length; i++) {
-    if (i > 0 && crankAngles[i - 1] > 270 && crankAngles[i] < 90) {
-      if (currentCycle.length >= 8) {
-        cycles.push(currentCycle);
-      }
-      currentCycle = [];
+  let start = 0;
+  for (let i = 1; i <= crankAngles.length; i++) {
+    if (i < crankAngles.length && !(crankAngles[i - 1] > 270 && crankAngles[i] < 90)) continue;
+    const count = i - start;
+    // Allow one sample interval at the seam, but exclude partial edge strokes.
+    const tolerance = Math.min(45, 540 / count);
+    if (count >= 8 && crankAngles[start] + 360 - crankAngles[i - 1] <= tolerance) {
+      cycles.push(Array.from({ length: count }, (_, n) => start + n));
     }
-    currentCycle.push(i);
+    start = i;
   }
-  if (currentCycle.length >= 8) {
-    cycles.push(currentCycle);
-  }
-  if (cycles.length === 0 && filtered.length > 0) {
-    cycles.push(filtered.map((_, i) => i));
+  if (!cycles.length) {
+    throw new Error(['Calibration failed. Record a complete pedal stroke.', ...calibration.warnings].join(' '));
   }
 
+  const minHips: number[] = [];
+  const maxHips: number[] = [];
+  const maxKnees: number[] = [];
   const bdcKneeList: number[] = [];
   const maxExtKneeList: number[] = [];
   const maxExtCrankList: number[] = [];
@@ -429,9 +488,12 @@ export function processDynamicPoseSequence(
     bdcKneeList.push(anglesPerFrame[bestBdcIdx].kneeFlexionDeg);
     maxExtKneeList.push(minKneeFlex);
     maxExtCrankList.push(crankAngles[minKneeIdx]);
-    tdcKneeList.push(maxKneeFlex);
-    hipClosedList.push(minHip);
-    hipOpenList.push(maxHip);
+    maxKnees.push(maxKneeFlex);
+    minHips.push(minHip);
+    maxHips.push(maxHip);
+    tdcKneeList.push(anglesPerFrame[bestTdcIdx].kneeFlexionDeg);
+    hipClosedList.push(anglesPerFrame[bestTdcIdx].hipAngleDeg);
+    hipOpenList.push(anglesPerFrame[bestBdcIdx].hipAngleDeg);
     footTdcList.push(anglesPerFrame[bestTdcIdx].footPitchDeg);
     foot3List.push(anglesPerFrame[best3Idx].footPitchDeg);
     footBdcList.push(anglesPerFrame[bestBdcIdx].footPitchDeg);
@@ -448,8 +510,10 @@ export function processDynamicPoseSequence(
   const mean = (arr: number[]) =>
     arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : 0;
 
-  const hipXs = filtered.map((f) => f.landmarks.hip.x);
-  const hipYs = filtered.map((f) => f.landmarks.hip.y);
+  const complete = cycles.flat();
+  const cycleAngles = complete.map(i => anglesPerFrame[i]);
+  const hipXs = complete.map(i => filtered[i].landmarks.hip.x);
+  const hipYs = complete.map(i => filtered[i].landmarks.hip.y);
   const hipVerticalTravelMm = (Math.max(...hipYs) - Math.min(...hipYs)) * calibration.mmPerPx;
   const hipHorizontalTravelMm = (Math.max(...hipXs) - Math.min(...hipXs)) * calibration.mmPerPx;
 
@@ -457,27 +521,30 @@ export function processDynamicPoseSequence(
   // 2D sagittal video reads ~2.2° more bent than 3D MoCap due to 2-3 cm frontal knee adduction
   const bdc3DAdjusted = Math.max(0, bdcRaw2D - 2.2);
 
-  return {
+  const summary: DynamicKinematicsSummary = {
     calibration,
     bdcKneeFlexionRaw2DDeg: Number(bdcRaw2D.toFixed(1)),
     bdcKneeFlexion3DAdjustedDeg: Number(bdc3DAdjusted.toFixed(1)),
     maxExtensionKneeFlexionDeg: Number(mean(maxExtKneeList).toFixed(1)),
     maxExtensionCrankDeg: Number(mean(maxExtCrankList).toFixed(1)),
     tdcKneeFlexionDeg: Number(mean(tdcKneeList).toFixed(1)),
+    cycleMinHipDeg: Number(mean(minHips).toFixed(1)),
+    cycleMaxHipDeg: Number(mean(maxHips).toFixed(1)),
+    cycleMaxKneeFlexionDeg: Number(mean(maxKnees).toFixed(1)),
     hipClosedTdcDeg: Number(mean(hipClosedList).toFixed(1)),
     hipOpenBdcDeg: Number(mean(hipOpenList).toFixed(1)),
-    torsoAngleMeanDeg: Number(mean(anglesPerFrame.map((a) => a.torsoAngleDeg)).toFixed(1)),
+    torsoAngleMeanDeg: Number(mean(cycleAngles.map((a) => a.torsoAngleDeg)).toFixed(1)),
     shoulderAngleMeanDeg: Number(
-      mean(anglesPerFrame.map((a) => a.shoulderAngleDeg)).toFixed(1)
+      mean(cycleAngles.map((a) => a.shoulderAngleDeg)).toFixed(1)
     ),
     shoulderWristAngleMeanDeg: Number(
-      mean(anglesPerFrame.map((a) => a.shoulderWristAngleDeg)).toFixed(1)
+      mean(cycleAngles.map((a) => a.shoulderWristAngleDeg)).toFixed(1)
     ),
     elbowIncludedMeanDeg: Number(
-      mean(anglesPerFrame.map((a) => a.elbowIncludedDeg)).toFixed(1)
+      mean(cycleAngles.map((a) => a.elbowIncludedDeg)).toFixed(1)
     ),
     forearmPitchMeanDeg: Number(
-      mean(anglesPerFrame.map((a) => a.forearmPitchDeg)).toFixed(1)
+      mean(cycleAngles.map((a) => a.forearmPitchDeg)).toFixed(1)
     ),
     footPitchTdcDeg: Number(mean(footTdcList).toFixed(1)),
     footPitch3OClockDeg: Number(mean(foot3List).toFixed(1)),
@@ -490,4 +557,5 @@ export function processDynamicPoseSequence(
     tdcFrameIndex: repTdcIdx,
     cycleCount: cycles.length,
   };
+  return { filtered, summary, cx, cy };
 }

@@ -56,6 +56,11 @@ export function verifyNoBannedClaims(report: FitAnalysisReport): boolean {
 export const WELLNESS_DISCLAIMER =
   'VeloFit Studio is a cycling ergonomics, comfort, and performance positioning tool — not a medical device. Output metrics estimate mechanical joint load and posture trends from 2D video (±2°–3° measurement tolerance) and do not replace an in-person IBFI bike fitter or healthcare professional.';
 
+function hasHeavyBackpack(rider: RiderProfile, bike: BikeConfig): boolean {
+  return bike.discipline === 'gravel_commuter' &&
+    bike.cargoMode === 'heavy_backpack' && bike.cargoWeightKg >= rider.weightKg * 0.1;
+}
+
 /**
  * Layer 2: Compute personalized target windows by shifting Master Target Matrix bounds
  * based on off-bike physical screening, segment ratios, and commuter cargo load.
@@ -72,9 +77,6 @@ export function computePersonalizedTargets(
     rider.screening.thomasTestTightIliopsoas ||
     rider.screening.thomasTestTightRectusFemoris;
   const ankleRestricted = rider.screening.ankleWbltCm < 6;
-  const heavyBackpack =
-    d === 'gravel_commuter' &&
-    (bike.cargoMode === 'heavy_backpack' || bike.cargoWeightKg >= rider.weightKg * 0.1);
 
   const bdcNotes: string[] = [];
   const hipNotes: string[] = [];
@@ -125,7 +127,7 @@ export function computePersonalizedTargets(
     torsoMax += 6;
     torsoNotes.push('Mobility screen: raised torso target +5°–6° for sustainable lumbar comfort.');
   }
-  if (heavyBackpack) {
+  if (hasHeavyBackpack(rider, bike)) {
     torsoMin = Math.max(torsoMin, 50);
     torsoMax = Math.max(torsoMax, 60);
     torsoNotes.push('Heavy Commuter Backpack (≥10% BW): biased torso +5° upright (50°–60°) to offload lumbar spine and hands.');
@@ -164,7 +166,7 @@ export function computePersonalizedTargets(
       min: 85,
       max: d === 'ttt' || d === 'road_race' ? 112 : 110,
       unit: '°',
-      label: 'TDC Max Knee Bend',
+      label: 'Knee Bend at TDC',
       evidenceTier: 'Commercial 3D & clinical convention',
       modifierNotes: [],
     },
@@ -282,7 +284,8 @@ const DISCIPLINE_WEIGHTS: Record<
 export function runFitAnalysis(
   rider: RiderProfile,
   bike: BikeConfig,
-  kinematics: DynamicKinematicsSummary
+  kinematics: DynamicKinematicsSummary,
+  requireConfirmation = false
 ): FitAnalysisReport {
   const targets = computePersonalizedTargets(rider, bike);
   const regulatory = evaluateRegulatoryCompliance(bike);
@@ -394,7 +397,7 @@ export function runFitAnalysis(
       status: tdcKneeEval.status,
       deltaDegOrMm: tdcKneeEval.delta,
       evidenceTier: targets.tdcKneeFlexion.evidenceTier,
-      explanation: 'Top-of-stroke peak flexion checks crank-length clearance and anterior knee compression.',
+      explanation: `Mean knee flexion at top dead center. Mean peak flexion across the full stroke is ${kinematics.cycleMaxKneeFlexionDeg}°.`,
     },
     {
       id: 'hip_closed',
@@ -406,7 +409,7 @@ export function runFitAnalysis(
       status: hipClosedEval.status,
       deltaDegOrMm: hipClosedEval.delta,
       evidenceTier: targets.hipClosedTdc.evidenceTier,
-      explanation: 'Minimum shoulder-hip-knee angle at TDC governs breathing space, hip flexor clearance, and sustained power.',
+      explanation: `Mean at top dead center over ${kinematics.cycleCount} complete strokes. Mean cycle range ${kinematics.cycleMinHipDeg}° to ${kinematics.cycleMaxHipDeg}°. The freeze frame shows one stroke.`,
     },
     {
       id: 'torso_pitch',
@@ -484,7 +487,8 @@ export function runFitAnalysis(
   const bdcInOrAboveLowBound =
     kinematics.bdcKneeFlexion3DAdjustedDeg >= targets.bdcKneeFlexion.min - 2 &&
     kinematics.bdcKneeFlexion3DAdjustedDeg <= targets.bdcKneeFlexion.max + 2;
-  const excessiveToeDown = kinematics.footPitchBdcDeg > 22;
+  const estimatedFeet = kinematics.calibration.estimatedFeet;
+  const excessiveToeDown = !estimatedFeet && kinematics.footPitchBdcDeg > 22;
   const hipRockingFlag = kinematics.hipVerticalTravelMm >= 25;
   const severeHipRocking = kinematics.hipVerticalTravelMm >= 40;
   const compensatedHighSaddle =
@@ -497,7 +501,7 @@ export function runFitAnalysis(
   const saddleTooLow =
     kinematics.bdcKneeFlexion3DAdjustedDeg > targets.bdcKneeFlexion.max + 2.5;
 
-  if (compensatedHighSaddle) {
+  if (!estimatedFeet && compensatedHighSaddle) {
     findings.push({
       id: 'compensated_high_saddle',
       severity: 'high',
@@ -618,8 +622,9 @@ export function runFitAnalysis(
   }
 
   // Cross-Check 3: Saddle Setback vs Over-Reach Disambiguation (Steve Hogg Balance Test)
-  const lockedElbows =
-    bike.discipline !== 'ttt' && kinematics.elbowIncludedMeanDeg > 170;
+  // The wrist on a TT extension sits well forward of the supported elbow.
+  // Hood reach and the hands-off test apply to unsupported arms only.
+  const lockedElbows = kinematics.elbowIncludedMeanDeg > 170;
   const overReachedShoulder =
     kinematics.shoulderAngleMeanDeg > targets.shoulderAngle.max + 2.5 ||
     kinematics.shoulderWristAngleMeanDeg > 96;
@@ -628,7 +633,7 @@ export function runFitAnalysis(
       (s.location === 'hands_ulnar' || s.location === 'hands_median') && s.severity >= 3
   );
 
-  if (lockedElbows || overReachedShoulder || (hasHandSymptom && bike.discipline !== 'ttt')) {
+  if (bike.discipline !== 'ttt' && (lockedElbows || overReachedShoulder || hasHandSymptom)) {
     const balanceHint =
       rider.balanceTest === 'pitched_forward'
         ? 'Your logged Balance Test (pitched forward) confirms insufficient saddle setback is tipping upper-body weight onto your hands—move the saddle rearward FIRST before shortening the stem.'
@@ -709,10 +714,7 @@ export function runFitAnalysis(
   }
 
   // Gravel Commuter Cargo / Saddle Width / Weight Change advisory
-  if (
-    bike.discipline === 'gravel_commuter' &&
-    (bike.cargoMode === 'heavy_backpack' || bike.cargoWeightKg >= rider.weightKg * 0.1)
-  ) {
+  if (hasHeavyBackpack(rider, bike)) {
     findings.push({
       id: 'commuter_heavy_backpack',
       severity: 'moderate',
@@ -787,7 +789,7 @@ export function runFitAnalysis(
         ),
         rootCauses: ['Saddle too high (extending into ≤30° zone)', 'Cleats rotated toe-in or worn float'],
       });
-    } else if (sym.location === 'foot_achilles') {
+    } else if (!estimatedFeet && sym.location === 'foot_achilles') {
       findings.push({
         id: 'symptom_foot_achilles',
         severity: 'moderate',
@@ -804,6 +806,7 @@ export function runFitAnalysis(
   // Compute weighted multi-objective 0–100 score
   const w = DISCIPLINE_WEIGHTS[bike.discipline];
   const lowerScore = Math.round(
+    estimatedFeet ? (bdcEval.score * 0.72 + tdcKneeEval.score * 0.1) / 0.82 :
     bdcEval.score * 0.72 + footEval.score * 0.18 + tdcKneeEval.score * 0.1
   );
   const hipScore = Math.round(
@@ -855,7 +858,10 @@ export function runFitAnalysis(
     hardStopTriggered,
   });
 
+  const needsConfirmation = requireConfirmation &&
+    (rider.measurementsConfirmed !== true || bike.measurementsConfirmed !== true);
   const report: FitAnalysisReport = {
+    needsConfirmation,
     generatedAtIso: new Date().toISOString(),
     discipline: bike.discipline,
     overallScore,
@@ -876,9 +882,9 @@ export function runFitAnalysis(
     },
     kinematics,
     targets,
-    metrics,
+    metrics: estimatedFeet ? metrics.filter(m => m.id !== 'foot_pitch_bdc') : metrics,
     findings,
-    recommendations,
+    recommendations: (needsConfirmation || estimatedFeet) && !hardStopTriggered ? [] : recommendations,
     regulatory,
     adaptationPlan,
     wellnessDisclaimer: WELLNESS_DISCLAIMER,

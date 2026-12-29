@@ -149,38 +149,39 @@ export interface DriveSyncFileItem {
  * (uses `drive.file` scope — only sees files created by this app).
  */
 export async function listDriveSyncFiles(): Promise<DriveSyncFileItem[]> {
+  return listJsonFiles('.velofit.json');
+}
+
+async function listJsonFiles(suffix: string): Promise<DriveSyncFileItem[]> {
   const token = await requestDriveAccessToken();
-  const q = encodeURIComponent("name contains 'velofit-' and trashed = false");
-  const fields = encodeURIComponent('files(id,name,modifiedTime,size,webViewLink)');
-  const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=20&fields=${fields}`,
-    {
+  const query = new URLSearchParams({
+    q: "mimeType = 'application/json' and trashed = false",
+    fields: 'nextPageToken,files(id,name,modifiedTime,size,webViewLink)',
+    orderBy: 'modifiedTime desc',
+    pageSize: '100',
+  });
+  const matches: DriveSyncFileItem[] = [];
+  // Drive's name contains operator matches prefixes. Filter suffixes locally.
+  while (matches.length < 20) {
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files?${query}`, {
       headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.status === 401) {
+      clearDriveAccessToken();
+      throw new Error('Google Drive authorization expired. Please authorize again.');
     }
-  );
-  if (res.status === 401) {
-    clearDriveAccessToken();
-    throw new Error('Google Drive authorization expired (401). Please authorize again.');
+    if (!res.ok) throw new Error(`Could not list Google Drive files (${res.status}).`);
+    const page = await res.json();
+    for (const file of page.files ?? []) {
+      if (file.name.endsWith(suffix)) {
+        matches.push({ id: file.id, name: file.name, modifiedTime: file.modifiedTime ?? '',
+          sizeBytes: Number(file.size ?? 0), webViewLink: file.webViewLink });
+      }
+    }
+    if (!page.nextPageToken) break;
+    query.set('pageToken', page.nextPageToken);
   }
-  if (!res.ok) {
-    throw new Error(`Could not list Google Drive files (${res.status}).`);
-  }
-  const data = (await res.json()) as {
-    files?: Array<{
-      id: string;
-      name: string;
-      modifiedTime?: string;
-      size?: string;
-      webViewLink?: string;
-    }>;
-  };
-  return (data.files || []).map((f) => ({
-    id: f.id,
-    name: f.name,
-    modifiedTime: f.modifiedTime || '',
-    sizeBytes: Number(f.size || 0),
-    webViewLink: f.webViewLink,
-  }));
+  return matches.slice(0, 20);
 }
 
 /**
@@ -288,34 +289,5 @@ export async function uploadClipToColabInbox(params: {
  * List `.velofit-pose.json` files produced by the Colab ViTPose notebook in Google Drive.
  */
 export async function listDriveColabPoseFiles(): Promise<DriveSyncFileItem[]> {
-  const token = await requestDriveAccessToken();
-  const q = encodeURIComponent("name contains '.velofit-pose.json' and trashed = false");
-  const fields = encodeURIComponent('files(id,name,modifiedTime,size,webViewLink)');
-  const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=20&fields=${fields}`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  if (res.status === 401) {
-    clearDriveAccessToken();
-    throw new Error('Google Drive authorization expired (401). Please authorize again.');
-  }
-  if (!res.ok) {
-    throw new Error(`Could not list Colab pose files (${res.status}).`);
-  }
-  const data = (await res.json()) as {
-    files?: Array<{
-      id: string;
-      name: string;
-      modifiedTime?: string;
-      size?: string;
-      webViewLink?: string;
-    }>;
-  };
-  return (data.files || []).map((f) => ({
-    id: f.id,
-    name: f.name,
-    modifiedTime: f.modifiedTime || '',
-    sizeBytes: Number(f.size || 0),
-    webViewLink: f.webViewLink,
-  }));
+  return listJsonFiles('.velofit-pose.json');
 }

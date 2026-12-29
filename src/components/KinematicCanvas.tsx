@@ -4,6 +4,7 @@ import { computeJointAngles } from '../engine/kinematics';
 import type { BikeConfig, LandmarkName, PoseFrame, PoseFrameLandmarks } from '../engine/types';
 
 interface KinematicCanvasProps {
+  estimatedFeet?: boolean;
   frames: PoseFrame[];
   bike: BikeConfig;
   bdcFrameIndex: number;
@@ -35,6 +36,7 @@ const DRAGGABLE_ORDER: LandmarkName[] = [
 ];
 
 export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
+  estimatedFeet,
   frames,
   bike,
   bdcFrameIndex,
@@ -334,7 +336,7 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
       if (bike.discipline === 'ttt') {
         drawTag(pWrist.cx - 25, pWrist.cy - 14, `Arm +${Math.round(liveAngles.forearmPitchDeg)}°`, '#38bdf8');
       }
-      drawTag(pHeel.cx - 95, pHeel.cy + 18, `Foot ${Math.round(liveAngles.footPitchDeg)}°`, '#38bdf8');
+      if (!estimatedFeet) drawTag(pHeel.cx - 95, pHeel.cy + 18, `Foot ${Math.round(liveAngles.footPitchDeg)}°`, '#38bdf8');
     }
 
     // Corner HUD status
@@ -351,7 +353,7 @@ export const KinematicCanvas: React.FC<KinematicCanvasProps> = ({
       14,
       22
     );
-  }, [displayLandmarks, liveAngles, bike, draggingKey, activeFrame, frameIdx, frames.length, manualOverride]);
+  }, [estimatedFeet, displayLandmarks, liveAngles, bike, draggingKey, activeFrame, frameIdx, frames.length, manualOverride]);
 
   const getPointerCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;

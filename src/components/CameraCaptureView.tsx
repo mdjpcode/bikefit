@@ -11,7 +11,7 @@ import {
   FlipHorizontal,
 } from 'lucide-react';
 import { computeJointAngles } from '../engine/kinematics';
-import { processDynamicPoseSequence } from '../engine/signalProcessing';
+import { analyzeCapture } from '../engine/signalProcessing';
 import type { BikeConfig, DynamicKinematicsSummary, PoseFrame } from '../engine/types';
 import {
   getPoseLandmarker,
@@ -41,7 +41,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+  const importRef = useRef(0);
   const framesRef = useRef<PoseFrame[]>([]);
   const rafRef = useRef<number>(0);
 
@@ -74,11 +74,13 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
     setIsRecording(false);
   };
 
-  useEffect(() => {
-    return () => {
-      stopEverything();
-      if (recordedUrl) URL.revokeObjectURL(recordedUrl);
-    };
+  useEffect(() => () => {
+    importRef.current++;
+    stopEverything();
+  }, []);
+
+  useEffect(() => () => {
+    if (recordedUrl) URL.revokeObjectURL(recordedUrl);
   }, [recordedUrl]);
 
   const startCamera = async () => {
@@ -93,11 +95,14 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
         },
         audio: false,
       });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+      if (!videoRef.current || streamRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
       }
+      streamRef.current = stream;
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play();
+      if (streamRef.current !== stream) return;
       setCameraActive(true);
 
       setPoseStatus('loading');
@@ -113,6 +118,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
         );
       }
     } catch (err) {
+      stopEverything();
       setPoseError(
         err instanceof Error
           ? `Camera access failed: ${err.message}. You can upload a pre-recorded video below or use the Interactive Demo Lab.`
@@ -235,7 +241,9 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
   const startRecording = () => {
     if (!streamRef.current) return;
     framesRef.current = [];
-    chunksRef.current = [];
+    const chunks: Blob[] = [];
+    const started = performance.now();
+    setPoseError(null);
     setCapturedFrameCount(0);
     setElapsedSec(0);
     setDriveStatus(null);
@@ -251,23 +259,27 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
       : new MediaRecorder(streamRef.current);
 
     recorder.ondataavailable = (ev) => {
-      if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
     };
     recorder.onstop = () => {
-      const blob = new Blob(chunksRef.current, { type: mimeType || 'video/webm' });
+      if (recorder !== recorderRef.current || !videoRef.current) return;
+      const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || 'video/webm' });
       setRecordedBlob(blob);
-      if (recordedUrl) URL.revokeObjectURL(recordedUrl);
       setRecordedUrl(URL.createObjectURL(blob));
 
-      if (framesRef.current.length >= 15) {
-        const summary = processDynamicPoseSequence(framesRef.current, bike.crankLengthMm);
+      if (framesRef.current.length < 15) {
+        setPoseError('Too few tracked frames for a fit. You can still replay or download the clip.');
+        return;
+      }
+      try {
         onCaptureAnalyzed({
-          frames: [...framesRef.current],
-          summary,
+          ...analyzeCapture(framesRef.current, bike.crankLengthMm),
           videoBlob: blob,
-          durationSec: Math.max(1, elapsedSec),
+          durationSec: Math.max(1, Math.round((performance.now() - started) / 1000)),
           title: `${bike.name} — Live Capture (${new Date().toLocaleDateString()})`,
         });
+      } catch (err) {
+        setPoseError(err instanceof Error ? err.message : 'Could not analyze this recording.');
       }
     };
 
@@ -287,8 +299,9 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setPoseError(null);
+    stopEverything();
+    const request = ++importRef.current;
     setRecordedBlob(file);
-    if (recordedUrl) URL.revokeObjectURL(recordedUrl);
     const url = URL.createObjectURL(file);
     setRecordedUrl(url);
 
@@ -296,6 +309,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
     try {
       setPoseStatus('loading');
       const landmarker = await getPoseLandmarker();
+      if (request !== importRef.current) return;
       setPoseStatus('ready');
 
       const offVideo = document.createElement('video');
@@ -315,7 +329,9 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
         await new Promise<void>((res) => {
           offVideo.onseeked = () => res();
         });
-        const res = landmarker.detectForVideo(offVideo, Math.round(t * 1000) + 1);
+        if (request !== importRef.current) return;
+        // The cached VIDEO landmarker requires increasing timestamps across clips.
+        const res = landmarker.detectForVideo(offVideo, performance.now());
         const firstPose = res.landmarks?.[0];
         if (firstPose) {
           const mapped = mapMediaPipeToSagittalLandmarks(
@@ -331,10 +347,8 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
       }
 
       if (collected.length >= 12) {
-        const summary = processDynamicPoseSequence(collected, bike.crankLengthMm);
         onCaptureAnalyzed({
-          frames: collected,
-          summary,
+          ...analyzeCapture(collected, bike.crankLengthMm),
           videoBlob: file,
           durationSec: Math.round(offVideo.duration || sampleDuration),
           title: `${bike.name} — ${file.name}`,
@@ -345,6 +359,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
         );
       }
     } catch (err) {
+      if (request !== importRef.current) return;
       setPoseError(
         err instanceof Error
           ? err.message
@@ -380,8 +395,8 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
         <div>
           <h1>Camera Capture &amp; Short-Clip Recorder</h1>
           <p>
-            Film on your Samsung Galaxy S21 (1080p @ 60 fps) or import a recorded clip. Short clips are
-            saved locally for instant slow-motion replay, download, or optional Google Drive backup.
+            Recording for <strong>{bike.name}</strong> with {bike.crankLengthMm} mm cranks.
+            Check your measurements in Rider &amp; Garage and Fit Lab before filming or importing a clip.
           </p>
         </div>
         <div className="row-wrap">
@@ -397,6 +412,7 @@ export const CameraCaptureView: React.FC<CameraCaptureViewProps> = ({
             <input
               type="file"
               accept="video/*"
+              disabled={isRecording}
               onChange={handleVideoFileUpload}
               style={{ display: 'none' }}
             />
